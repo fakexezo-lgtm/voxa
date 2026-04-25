@@ -1,0 +1,93 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import BackgroundEffects from '../components/BackgroundEffects';
+
+export default function Login() {
+  const navigate = useNavigate();
+  const { login } = useAuth();
+  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setIsLoading(true);
+    // Simulate login API call
+    setTimeout(() => {
+      setIsLoading(false);
+      login({ name: 'Alex Doe', email: formData.email, avatar: 'https://hoirqrkdgbmvpwutwuwj.supabase.co/storage/v1/object/public/assets/assets/2f563338-39fa-47ea-9761-658d4f3f84db_800w.jpg' });
+      navigate('/app/generate');
+    }, 1500);
+  };
+
+  return (
+    <div className="bg-[#030303] text-[#888888] font-sans antialiased min-h-screen flex items-center justify-center relative overflow-hidden">
+      <BackgroundEffects />
+      
+      <div className="relative z-20 w-full max-w-[400px] px-4">
+        <div className="flex flex-col items-center mb-8">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#3B82F6] to-[#7C3FFC] flex items-center justify-center mb-3">
+                <iconify-icon icon="solar:pen-new-square-linear" width="14" className="text-white"></iconify-icon>
+            </div>
+            <span className="text-white text-lg font-medium tracking-tight">PostGen</span>
+        </div>
+
+        <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
+          <div className="bg-[#18181b]/70 backdrop-blur-2xl rounded-[23px] p-8">
+            <h2 className="text-xl text-white font-medium mb-6 text-center">Log In</h2>
+            
+            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+              <input
+                type="email"
+                required
+                placeholder="Email Address"
+                className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                value={formData.email}
+                onChange={(e) => setFormData({...formData, email: e.target.value})}
+              />
+              
+              <div>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Password"
+                    className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                    value={formData.password}
+                    onChange={(e) => setFormData({...formData, password: e.target.value})}
+                  />
+                  <div className="flex justify-end mt-2">
+                      <Link to="/forgot-password" className="text-[#3B82F6] text-xs hover:underline">Forgot password?</Link>
+                  </div>
+              </div>
+
+              <button 
+                type="submit" 
+                disabled={isLoading}
+                className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Log In'}
+              </button>
+            </form>
+
+            <div className="flex items-center gap-4 my-6">
+                <div className="flex-1 h-px bg-white/5"></div>
+                <span className="text-[#888888] text-xs">or continue with</span>
+                <div className="flex-1 h-px bg-white/5"></div>
+            </div>
+
+            <button className="w-full flex items-center justify-center gap-2 bg-[#18181b] border border-white/10 text-white text-sm rounded-full py-3 hover:bg-white/5 transition-colors">
+                <iconify-icon icon="logos:google-icon"></iconify-icon>
+                Continue with Google
+            </button>
+
+            <div className="mt-6 text-center">
+                <Link to="/signup" className="text-[#888888] text-xs hover:text-white transition-colors">
+                    Don't have an account? Sign up &rarr;
+                </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
