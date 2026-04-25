@@ -1,14 +1,23 @@
 import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 gsap.registerPlugin(ScrollTrigger);
 
 export default function LandingPage() {
     const pageRef = useRef(null);
+    const location = useLocation();
+    const { isAuthenticated } = useAuth();
+    const [showVerification, setShowVerification] = React.useState(false);
 
     useEffect(() => {
+        if (location.hash && location.hash.includes('type=signup')) {
+            setShowVerification(true);
+            // Clean up hash
+            window.history.replaceState(null, '', window.location.pathname);
+        }
         // Fluid GSAP Animations with cubic-bezier
         const customEase = "cubic-bezier(0.32, 0.72, 0, 1)";
 
@@ -131,11 +140,30 @@ export default function LandingPage() {
                         <span className="font-semibold text-sm tracking-tight">PostGen</span>
                     </div>
                     <div className="flex items-center gap-2">
-                        <Link to="/login" className="text-sm text-white/60 hover:text-white px-4 transition-colors">Login</Link>
-                        <NestedCTA text="Early Access" to="/signup" isPrimary={true} />
+                        {isAuthenticated ? (
+                            <NestedCTA text="Go to App" to="/app/generate" isPrimary={true} />
+                        ) : (
+                            <>
+                                <Link to="/login" className="text-sm text-white/60 hover:text-white px-4 transition-colors">Login</Link>
+                                <NestedCTA text="Early Access" to="/signup" isPrimary={true} />
+                            </>
+                        )}
                     </div>
                 </div>
             </nav>
+
+            {showVerification && (
+                <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md bg-[#3B82F6]/10 border border-[#3B82F6]/30 backdrop-blur-xl p-4 rounded-2xl shadow-2xl flex flex-col items-center animate-bounce">
+                    <iconify-icon icon="solar:check-circle-bold" width="32" className="text-[#3B82F6] mb-2"></iconify-icon>
+                    <h3 className="text-white font-medium">Email verified successfully</h3>
+                    <p className="text-sm text-white/70 mb-4">You can now access your account.</p>
+                    {isAuthenticated ? (
+                         <Link to="/app/generate" className="bg-[#3B82F6] text-white px-6 py-2 rounded-full text-sm font-medium hover:bg-[#3B82F6]/90 transition-colors">Go to App</Link>
+                    ) : (
+                         <Link to="/login" className="bg-white text-black px-6 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors">Go to Login</Link>
+                    )}
+                </div>
+            )}
 
             <main className="relative z-10 flex flex-col">
                 
@@ -156,7 +184,11 @@ export default function LandingPage() {
                     </p>
                     
                     <div className="hero-cta-group flex flex-col items-center gap-6">
-                        <NestedCTA text="Get Early Access" to="/signup" isPrimary={true} />
+                        {isAuthenticated ? (
+                            <NestedCTA text="Go to App" to="/app/generate" isPrimary={true} />
+                        ) : (
+                            <NestedCTA text="Get Early Access" to="/signup" isPrimary={true} />
+                        )}
                         <div className="text-[11px] text-white/40 tracking-[0.05em] flex items-center gap-3">
                             <span>Free to use</span>
                             <div className="w-1 h-1 rounded-full bg-white/20"></div>
@@ -375,7 +407,11 @@ export default function LandingPage() {
                                 </p>
                             </div>
                             <div className="flex justify-center">
-                                <NestedCTA text="Try it free" to="/signup" isPrimary={true} />
+                                {isAuthenticated ? (
+                                    <NestedCTA text="Go to App" to="/app/generate" isPrimary={true} />
+                                ) : (
+                                    <NestedCTA text="Try it free" to="/signup" isPrimary={true} />
+                                )}
                             </div>
                         </div>
                     </PremiumCard>
@@ -395,7 +431,11 @@ export default function LandingPage() {
                             Build your content faster — without overthinking.
                         </p>
                         <div className="flex justify-center">
-                            <NestedCTA text="Create your first post" to="/signup" isPrimary={true} />
+                            {isAuthenticated ? (
+                                <NestedCTA text="Create your first post" to="/app/generate" isPrimary={true} />
+                            ) : (
+                                <NestedCTA text="Create your first post" to="/signup" isPrimary={true} />
+                            )}
                         </div>
                     </div>
                 </section>
@@ -418,7 +458,11 @@ export default function LandingPage() {
                     <div className="flex items-center gap-8 text-sm text-white/60">
                         <Link to="/" className="hover:text-white transition-colors">Features</Link>
                         <Link to="/" className="hover:text-white transition-colors">How it works</Link>
-                        <Link to="/login" className="hover:text-white transition-colors">Login</Link>
+                        {isAuthenticated ? (
+                             <Link to="/app/generate" className="hover:text-white transition-colors">Go to App</Link>
+                        ) : (
+                             <Link to="/login" className="hover:text-white transition-colors">Login</Link>
+                        )}
                     </div>
                 </div>
                 <div className="border-t border-white/5 py-6 text-center">

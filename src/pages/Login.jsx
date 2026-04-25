@@ -1,24 +1,34 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
-    // Simulate login API call
-    setTimeout(() => {
-      setIsLoading(false);
-      login({ name: 'Alex Doe', email: formData.email, avatar: 'https://hoirqrkdgbmvpwutwuwj.supabase.co/storage/v1/object/public/assets/assets/2f563338-39fa-47ea-9761-658d4f3f84db_800w.jpg' });
+    setError('');
+    
+    try {
+      await login(formData.email, formData.password);
       navigate('/app/generate');
-    }, 1500);
+    } catch (err) {
+      setError("Invalid email or password");
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  if (isAuthenticated) {
+    return <Navigate to="/app/generate" replace />;
+  }
 
   return (
     <div className="bg-[#030303] text-[#888888] font-sans antialiased min-h-screen flex items-center justify-center relative overflow-hidden">
@@ -35,6 +45,12 @@ export default function Login() {
         <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
           <div className="bg-[#18181b]/70 backdrop-blur-2xl rounded-[23px] p-8">
             <h2 className="text-xl text-white font-medium mb-6 text-center">Log In</h2>
+            
+            {error && (
+              <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm p-3 rounded-xl mb-4 text-center">
+                {error}
+              </div>
+            )}
             
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               <input
@@ -62,7 +78,7 @@ export default function Login() {
 
               <button 
                 type="submit" 
-                disabled={isLoading}
+                disabled={isLoading || !formData.email || !formData.password}
                 className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Log In'}

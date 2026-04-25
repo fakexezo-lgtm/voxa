@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, Navigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
 
 export default function Signup() {
   const navigate = useNavigate();
+  const { signup, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '' });
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [error, setError] = useState('');
 
   // Simplified password strength calculation
   const getStrength = (pass) => {
@@ -18,17 +21,35 @@ export default function Signup() {
 
   const strength = getStrength(formData.password);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
-    // Simulate API call
-    setTimeout(() => {
+    setError('');
+    
+    if (formData.password !== formData.confirmPassword) {
+      setError("Passwords do not match");
       setIsLoading(false);
+      return;
+    }
+
+    try {
+      await signup(formData.email, formData.password);
       setIsSuccess(true);
-      // Would normally redirect after checking email or onboard
-      setTimeout(() => navigate('/onboarding'), 2000);
-    }, 1500);
+    } catch (err) {
+      if (err.message.includes('already registered')) {
+        setError("Account already exists");
+      } else {
+        setError(err.message || "Failed to create account");
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  if (isAuthenticated) {
+    return <Navigate to="/app/generate" replace />;
+  }
 
   return (
     <div className="bg-[#030303] text-[#888888] font-sans antialiased min-h-screen flex items-center justify-center relative overflow-hidden">
@@ -47,12 +68,21 @@ export default function Signup() {
             {isSuccess ? (
                 <div className="flex flex-col items-center text-center py-6">
                     <iconify-icon icon="solar:check-circle-bold" width="48" className="text-[#3B82F6] mb-4"></iconify-icon>
-                    <h2 className="text-white text-xl font-medium mb-2">Check your inbox</h2>
-                    <p className="text-sm text-[#888888]">We sent you a link to confirm your email.</p>
+                    <h2 className="text-white text-xl font-medium mb-2">Email verified successfully</h2>
+                    <p className="text-sm text-[#888888] mb-6">You can now access your account.</p>
+                    <Link to="/login" className="bg-white text-black px-6 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors">
+                      Go to Login
+                    </Link>
                 </div>
             ) : (
                 <>
                 <h2 className="text-xl text-white font-medium mb-6 text-center">Create Account</h2>
+                
+                {error && (
+                  <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm p-3 rounded-xl mb-4 text-center">
+                    {error}
+                  </div>
+                )}
                 
                 <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                   <input
@@ -107,7 +137,7 @@ export default function Signup() {
 
                   <button 
                     type="submit" 
-                    disabled={isLoading || formData.password !== formData.confirmPassword || formData.password.length < 8}
+                    disabled={isLoading || formData.password !== formData.confirmPassword || formData.password.length < 8 || !formData.email || !formData.name}
                     className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Create Account'}

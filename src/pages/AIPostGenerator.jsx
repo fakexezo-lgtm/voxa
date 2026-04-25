@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../utils/supabase';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -39,6 +40,13 @@ export default function AIPostGenerator() {
   const bgContainerRef = useRef(null);
   const headerRef = useRef(null);
 
+  const [generatedPost, setGeneratedPost] = useState('');
+  const [transcript, setTranscript] = useState('');
+  const [isTranscriptExpanded, setIsTranscriptExpanded] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [inputText, setInputText] = useState('');
+
+  // Keep the animated background logic
   useEffect(() => {
     // --- Background V-Shape Animation ---
     const bgContainer = bgContainerRef.current;
@@ -105,40 +113,143 @@ export default function AIPostGenerator() {
     };
   }, []);
 
-  const handleGenerate = () => {
+  // Fetch saved posts from database on component mount
+  useEffect(() => {
+    if (user) {
+        const fetchSavedPosts = async () => {
+            const { data, error } = await supabase
+                .from('posts')
+                .select('*')
+                .eq('user_id', user.id)
+                .order('created_at', { ascending: false });
+            
+            if (error) {
+                console.error('Error fetching saved posts:', error);
+                // Optional: alert(`Error fetching posts: ${error.message}`);
+            } else if (data) {
+                setSavedPosts(data);
+            }
+        };
+        fetchSavedPosts();
+    }
+  }, [user]);
+
+  const handleGenerate = async () => {
+      setErrorMsg('');
+      if (!inputText.trim()) {
+          setErrorMsg('Please enter an idea or a video URL to generate a post.');
+          return;
+      }
+
       setIsGenerating(true);
       setShowResult(false);
       
-      setTimeout(() => {
-          setIsGenerating(false);
+      try {
+          const payload = {
+              [activeTab === 'idea' ? 'idea' : 'url']: inputText,
+              tone: tone,
+              chars: charCount,
+              emoji: emojiOn
+          };
+          
+          // Call Supabase Edge Function
+          const { data, error } = await supabase.functions.invoke('generate-post', {
+              body: payload
+          });
+
+          if (error) throw error;
+          
+          if (data.transcript) {
+              let cleanTranscript = data.transcript;
+              try {
+                  // Convert JSON format to clean readable text if necessary
+                  const parsed = typeof data.transcript === 'string' ? JSON.parse(data.transcript) : data.transcript;
+                  if (parsed && parsed.content && Array.isArray(parsed.content)) {
+                      cleanTranscript = parsed.content.map(item => item.text).join(' ');
+                  } else if (Array.isArray(parsed)) {
+                      cleanTranscript = parsed.map(item => item.text).join(' ');
+                  }
+              } catch (e) {
+                  // Keep as is if parsing fails
+              }
+
+              setTranscript(cleanTranscript);
+              setIsTranscriptExpanded(true);
+              
+              // Store transcript in the database if user is logged in
+              if (user) {
+                  const { error: dbError } = await supabase.from('transcripts').insert({
+                      user_id: user.id,
+                      video_url: inputText,
+                      transcript_text: cleanTranscript
+                  });
+                  if (dbError) console.error("Failed to save transcript to DB:", dbError);
+              }
+          } else {
+              setTranscript('');
+          }
+
+          // Handle generated post
+          if (data.post || data.generated_post) {
+              setGeneratedPost(data.post || data.generated_post);
+          } else if (!data.transcript) {
+              setGeneratedPost(JSON.stringify(data));
+          } else {
+              setGeneratedPost('');
+          }
+          
           setShowResult(true);
-      }, 1800);
+      } catch (err) {
+          setErrorMsg(err.message || 'Something went wrong while generating.');
+      } finally {
+          setIsGenerating(false);
+      }
   };
 
-  const handleRegenerate = () => {
+  const handleRegenerate = async () => {
       setIsRegenerating(true);
-      setTimeout(() => setIsRegenerating(false), 1200);
+      await handleGenerate();
+      setIsRegenerating(false);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
       setIsSaved(true);
       
+      const currentPostContent = typeof generatedPost === 'string' 
+          ? generatedPost 
+          : (generatedPost[previewTab] || generatedPost.linkedin || JSON.stringify(generatedPost));
+
       const newPost = {
-          id: Date.now(),
+          user_id: user?.id,
           platform: previewTab,
-          content: resultText[previewTab],
-          image: previewImage,
-          chars: resultText[previewTab].length
+          content: currentPostContent,
+          image_url: previewImage,
+          chars: currentPostContent.length
       };
       
-      setSavedPosts([newPost, ...savedPosts]);
+      const { data, error } = await supabase.from('posts').insert([newPost]).select('*').single();
+      
+      if (error) {
+          console.error("Failed to save post:", error);
+          alert(`Supabase Error: ${error.message} \nDetails: ${error.details || ''}`);
+      } else if (data) {
+          setSavedPosts([data, ...savedPosts]);
+      } else {
+          // fallback
+          setSavedPosts([{ ...newPost, id: Date.now() }, ...savedPosts]);
+      }
       
       setTimeout(() => setIsSaved(false), 2000);
   };
 
   const handleCopy = () => {
       setIsCopied(true);
-      navigator.clipboard.writeText(resultText[previewTab]);
+      
+      const currentPostContent = typeof generatedPost === 'string' 
+          ? generatedPost 
+          : (generatedPost[previewTab] || generatedPost.linkedin || JSON.stringify(generatedPost));
+          
+      navigator.clipboard.writeText(currentPostContent);
       setTimeout(() => setIsCopied(false), 2000);
   };
 
@@ -212,8 +323,13 @@ export default function AIPostGenerator() {
         <main className="relative z-20 flex justify-center min-h-screen px-4 pb-24 sm:pb-12 pt-20 sm:pt-24">
             <div className="w-full max-w-[640px] flex flex-col items-center">
                 
-                <div ref={headerRef} className="flex flex-col items-center mb-10 w-full">
-                    <div className="w-12 h-12 rounded-full overflow-hidden mb-6 border border-white/10 flex-shrink-0 relative group">
+                    <div ref={headerRef} className="flex flex-col items-center mb-10 w-full">
+                        {errorMsg && (
+                            <div className="w-full mb-6 bg-red-500/10 border border-red-500/20 text-red-400 text-sm p-3 rounded-xl text-center">
+                                {errorMsg}
+                            </div>
+                        )}
+                        <div className="w-12 h-12 rounded-full overflow-hidden mb-6 border border-white/10 flex-shrink-0 relative group">
                         <div className="absolute inset-0 bg-black/40 group-hover:bg-transparent transition-colors z-10"></div>
                         <img src="https://hoirqrkdgbmvpwutwuwj.supabase.co/storage/v1/object/public/assets/assets/fa51902b-c2a4-4c33-a96e-a8f1ef67edc6_800w.jpg" alt="App Logo" className="w-full h-full object-cover" />
                     </div>
@@ -251,13 +367,24 @@ export default function AIPostGenerator() {
                         
                         {activeTab === 'idea' ? (
                             <div className="w-full px-4">
-                                <textarea className="w-full bg-transparent text-white placeholder-[#888888] text-sm sm:text-base resize-none outline-none min-h-[140px]" placeholder="Write your idea or thoughts..."></textarea>
+                                <textarea 
+                                    className="w-full bg-transparent text-white placeholder-[#888888] text-sm sm:text-base resize-none outline-none min-h-[140px]" 
+                                    placeholder="Write your idea or thoughts..."
+                                    value={inputText}
+                                    onChange={(e) => setInputText(e.target.value)}
+                                ></textarea>
                             </div>
                         ) : (
                             <div className="w-full px-4 h-[140px] flex items-start pt-2">
                                 <div className="w-full relative flex items-center">
                                     <iconify-icon icon="solar:link-linear" className="absolute left-3 text-[#888888]" width="20"></iconify-icon>
-                                    <input type="text" className="w-full bg-black/20 border border-white/5 rounded-xl py-3 pl-10 pr-4 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors" placeholder="Paste YouTube link..." />
+                                    <input 
+                                        type="text" 
+                                        className="w-full bg-black/20 border border-white/5 rounded-xl py-3 pl-10 pr-4 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors" 
+                                        placeholder="Paste YouTube link..." 
+                                        value={inputText}
+                                        onChange={(e) => setInputText(e.target.value)}
+                                    />
                                 </div>
                             </div>
                         )}
@@ -333,74 +460,121 @@ export default function AIPostGenerator() {
 
                 {/* Result Section */}
                 <div className={`w-full flex-col transition-all duration-500 transform ${showResult ? 'flex opacity-100 translate-y-0' : 'hidden opacity-0 translate-y-4'}`}>
-                    <div className="flex items-center justify-between mb-3 w-full">
-                        <span className="text-[10px] uppercase tracking-widest text-[#888888] font-medium ml-2">Result</span>
-                        <div className="flex bg-[#18181b]/50 backdrop-blur-md rounded-full border border-white/5 p-1 gap-1">
-                            <button onClick={() => setPreviewTab('linkedin')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'linkedin' ? 'bg-[#0A66C2]/20 text-[#0A66C2]' : 'text-[#888888] hover:text-white'}`}>
-                                <iconify-icon icon="logos:linkedin-icon" width="12"></iconify-icon> LinkedIn
-                            </button>
-                            <button onClick={() => setPreviewTab('twitter')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'twitter' ? 'bg-white/10 text-white' : 'text-[#888888] hover:text-white'}`}>
-                                <iconify-icon icon="pajamas:twitter" width="12"></iconify-icon>
-                            </button>
-                            <button onClick={() => setPreviewTab('reddit')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'reddit' ? 'bg-[#FF4500]/20 text-[#FF4500]' : 'text-[#888888] hover:text-white'}`}>
-                                <iconify-icon icon="logos:reddit-icon" width="12"></iconify-icon> Reddit
-                            </button>
-                        </div>
-                    </div>
                     
-                    <div className="relative rounded-3xl p-[1px] mb-4">
-                        <div className="absolute inset-0 rounded-3xl bg-gradient-to-b from-white/10 to-transparent opacity-30 pointer-events-none"></div>
-                        <div className="relative bg-[#0a0a0a]/90 backdrop-blur-xl rounded-[23px] w-full p-5 sm:p-6 border border-white/5">
+                    {/* Transcript Section - Completely Separate */}
+                    {transcript && (
+                        <div className="w-full mb-8 bg-[#0a0a0a]/90 border border-white/5 rounded-[23px] overflow-hidden backdrop-blur-xl relative">
+                            <div className="absolute inset-0 rounded-[23px] bg-gradient-to-b from-white/10 to-transparent opacity-30 pointer-events-none"></div>
                             
-                            <div className="flex items-center gap-3 mb-4">
-                                <img src="https://hoirqrkdgbmvpwutwuwj.supabase.co/storage/v1/object/public/assets/assets/2f563338-39fa-47ea-9761-658d4f3f84db_800w.jpg" alt="User Avatar" className="w-10 h-10 rounded-full object-cover grayscale opacity-90 border border-white/10" />
-                                <div className="flex flex-col">
-                                    <span className="text-sm font-medium text-white flex items-center gap-1">
-                                        Alex Doe
-                                        <iconify-icon icon="solar:verified-check-circle-linear" width="14" className="text-[#3B82F6]"></iconify-icon>
-                                    </span>
-                                    <span className="text-xs text-[#888888]">@alexdoe_</span>
+                            <button 
+                                onClick={() => setIsTranscriptExpanded(!isTranscriptExpanded)}
+                                className="w-full p-5 sm:p-6 flex items-center justify-between text-sm font-medium text-white hover:bg-white/5 transition-colors relative z-10"
+                            >
+                                <span className="flex items-center gap-3">
+                                    <iconify-icon icon="solar:document-text-linear" width="20"></iconify-icon>
+                                    Video Transcript
+                                </span>
+                                <iconify-icon icon={isTranscriptExpanded ? "solar:alt-arrow-up-linear" : "solar:alt-arrow-down-linear"} width="20"></iconify-icon>
+                            </button>
+                            
+                            {isTranscriptExpanded && (
+                                <div className="p-5 sm:p-6 pt-0 border-t border-white/5 bg-transparent relative z-10">
+                                    <div className="max-h-80 overflow-y-auto custom-scrollbar text-sm text-gray-300 whitespace-pre-wrap leading-relaxed pr-4 font-inter mt-4">
+                                        {transcript}
+                                    </div>
+                                    <div className="flex justify-end mt-6">
+                                        <button 
+                                            onClick={() => {
+                                                navigator.clipboard.writeText(transcript);
+                                                setIsCopied(true);
+                                                setTimeout(() => setIsCopied(false), 2000);
+                                            }} 
+                                            className="flex items-center gap-2 text-xs font-medium text-white bg-white/10 hover:bg-white/20 px-4 py-2.5 rounded-xl transition-all hover:scale-105"
+                                        >
+                                            <iconify-icon icon={isCopied ? "solar:check-circle-bold" : "solar:copy-linear"} width="16"></iconify-icon> 
+                                            {isCopied ? "Copied" : "Copy Transcript"}
+                                        </button>
+                                    </div>
                                 </div>
-                                <iconify-icon icon="solar:menu-dots-bold" width="16" className="text-[#888888] ml-auto"></iconify-icon>
-                            </div>
-
-                            <div className="text-sm text-gray-200 leading-relaxed mb-4 whitespace-pre-wrap">
-{resultText[previewTab]}
-                            </div>
-
-                            <div className="w-full h-32 sm:h-48 rounded-xl overflow-hidden relative mb-4 border border-white/5 group">
-                               <div className="absolute inset-0 bg-black/20 group-hover:bg-black/50 transition-colors z-10 flex items-center justify-center opacity-0 group-hover:opacity-100">
-                                   <button onClick={() => fileInputRef.current?.click()} className="px-4 py-2 rounded-full bg-white/10 backdrop-blur-md text-white text-xs font-medium flex items-center gap-2 hover:bg-white/20 hover:scale-[1.02] transition-all border border-white/10 shadow-lg">
-                                       <iconify-icon icon="solar:camera-linear"></iconify-icon> Upload Image
-                                   </button>
-                               </div>
-                               <img src={previewImage} alt="Post image" className="w-full h-full object-cover" />
-                               <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
-                            </div>
-
-                            <div className="flex items-center gap-6 text-[#888888] text-xs">
-                                <button className="flex items-center gap-1.5 hover:text-[#3B82F6] transition-colors"><iconify-icon icon="solar:chat-round-linear" width="16"></iconify-icon> 24</button>
-                                <button className="flex items-center gap-1.5 hover:text-green-500 transition-colors"><iconify-icon icon="solar:round-transfer-horizontal-linear" width="16"></iconify-icon> 12</button>
-                                <button className="flex items-center gap-1.5 hover:text-red-500 transition-colors"><iconify-icon icon="solar:heart-linear" width="16"></iconify-icon> 148</button>
-                                <button className="flex items-center gap-1.5 hover:text-white transition-colors ml-auto"><iconify-icon icon="solar:chart-linear" width="16"></iconify-icon> 4.2k</button>
-                            </div>
+                            )}
                         </div>
-                    </div>
+                    )}
 
-                    <div className="flex items-center gap-2 justify-end mt-2">
-                        <button onClick={handleRegenerate} disabled={isRegenerating} className="px-4 py-2 rounded-full bg-[#18181b] border border-white/5 text-xs text-[#888888] hover:text-white hover:bg-white/5 flex items-center gap-2 transition-all disabled:opacity-50 w-28 justify-center">
-                            <iconify-icon icon="solar:refresh-linear" width="14" className={isRegenerating ? "animate-spin text-white" : ""}></iconify-icon>
-                            {isRegenerating ? "Wait..." : "Regenerate"}
-                        </button>
-                        <button onClick={handleSave} disabled={isSaved} className="px-4 py-2 rounded-full bg-[#18181b] border border-white/5 text-xs text-[#888888] hover:text-white hover:bg-white/5 flex items-center gap-2 transition-all disabled:opacity-100 disabled:bg-green-500/10 disabled:text-green-500 disabled:border-green-500/20 w-24 justify-center">
-                            <iconify-icon icon={isSaved ? "solar:check-circle-linear" : "solar:bookmark-linear"} width="14"></iconify-icon>
-                            {isSaved ? "Saved!" : "Save"}
-                        </button>
-                        <button onClick={handleCopy} disabled={isCopied} className="px-4 py-2 rounded-full bg-white/10 border border-white/10 text-xs text-white hover:bg-white/20 flex items-center gap-2 transition-all disabled:opacity-100 disabled:bg-white disabled:text-black w-24 justify-center">
-                            <iconify-icon icon={isCopied ? "solar:check-circle-bold" : "solar:copy-linear"} width="14"></iconify-icon>
-                            {isCopied ? "Copied!" : "Copy"}
-                        </button>
-                    </div>
+                    {/* Post Preview Section */}
+                    {generatedPost && (
+                        <>
+                            <div className="flex items-center justify-between mb-3 w-full">
+                                <span className="text-[10px] uppercase tracking-widest text-[#888888] font-medium ml-2">Result</span>
+                                <div className="flex bg-[#18181b]/50 backdrop-blur-md rounded-full border border-white/5 p-1 gap-1">
+                                    <button onClick={() => setPreviewTab('linkedin')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'linkedin' ? 'bg-[#0A66C2]/20 text-[#0A66C2]' : 'text-[#888888] hover:text-white'}`}>
+                                        <iconify-icon icon="logos:linkedin-icon" width="12"></iconify-icon> LinkedIn
+                                    </button>
+                                    <button onClick={() => setPreviewTab('twitter')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'twitter' ? 'bg-white/10 text-white' : 'text-[#888888] hover:text-white'}`}>
+                                        <iconify-icon icon="pajamas:twitter" width="12"></iconify-icon>
+                                    </button>
+                                    <button onClick={() => setPreviewTab('reddit')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'reddit' ? 'bg-[#FF4500]/20 text-[#FF4500]' : 'text-[#888888] hover:text-white'}`}>
+                                        <iconify-icon icon="logos:reddit-icon" width="12"></iconify-icon> Reddit
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div className="relative rounded-3xl p-[1px] mb-4">
+                                <div className="absolute inset-0 rounded-3xl bg-gradient-to-b from-white/10 to-transparent opacity-30 pointer-events-none"></div>
+                                <div className="relative bg-[#0a0a0a]/90 backdrop-blur-xl rounded-[23px] w-full p-5 sm:p-6 border border-white/5">
+                                    
+                                    <div className="flex items-center gap-3 mb-4">
+                                        <img src={user?.user_metadata?.avatar_url || "https://hoirqrkdgbmvpwutwuwj.supabase.co/storage/v1/object/public/assets/assets/2f563338-39fa-47ea-9761-658d4f3f84db_800w.jpg"} alt="User Avatar" className="w-10 h-10 rounded-full object-cover grayscale opacity-90 border border-white/10" />
+                                        <div className="flex flex-col">
+                                            <span className="text-sm font-medium text-white flex items-center gap-1">
+                                                {user?.user_metadata?.full_name || user?.email?.split('@')[0] || "User"}
+                                                <iconify-icon icon="solar:verified-check-circle-linear" width="14" className="text-[#3B82F6]"></iconify-icon>
+                                            </span>
+                                            <span className="text-xs text-[#888888]">@{user?.user_metadata?.full_name?.toLowerCase().replace(/\s+/g, '_') || user?.email?.split('@')[0] || "user"}</span>
+                                        </div>
+                                        <iconify-icon icon="solar:menu-dots-bold" width="16" className="text-[#888888] ml-auto"></iconify-icon>
+                                    </div>
+
+                                    <div className="text-sm text-gray-200 leading-relaxed mb-4 whitespace-pre-wrap font-inter">
+                                        {typeof generatedPost === 'string' 
+                                            ? generatedPost 
+                                            : (generatedPost[previewTab] || generatedPost.linkedin || JSON.stringify(generatedPost, null, 2))}
+                                    </div>
+
+                                    <div className="w-full h-32 sm:h-48 rounded-xl overflow-hidden relative mb-4 border border-white/5 group">
+                                       <div className="absolute inset-0 bg-black/20 group-hover:bg-black/50 transition-colors z-10 flex items-center justify-center opacity-0 group-hover:opacity-100">
+                                           <button onClick={() => fileInputRef.current?.click()} className="px-4 py-2 rounded-full bg-white/10 backdrop-blur-md text-white text-xs font-medium flex items-center gap-2 hover:bg-white/20 hover:scale-[1.02] transition-all border border-white/10 shadow-lg">
+                                               <iconify-icon icon="solar:camera-linear"></iconify-icon> Upload Image
+                                           </button>
+                                       </div>
+                                       <img src={previewImage} alt="Post image" className="w-full h-full object-cover" />
+                                       <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
+                                    </div>
+
+                                    <div className="flex items-center gap-6 text-[#888888] text-xs">
+                                        <button className="flex items-center gap-1.5 hover:text-[#3B82F6] transition-colors"><iconify-icon icon="solar:chat-round-linear" width="16"></iconify-icon> 24</button>
+                                        <button className="flex items-center gap-1.5 hover:text-green-500 transition-colors"><iconify-icon icon="solar:round-transfer-horizontal-linear" width="16"></iconify-icon> 12</button>
+                                        <button className="flex items-center gap-1.5 hover:text-red-500 transition-colors"><iconify-icon icon="solar:heart-linear" width="16"></iconify-icon> 148</button>
+                                        <button className="flex items-center gap-1.5 hover:text-white transition-colors ml-auto"><iconify-icon icon="solar:chart-linear" width="16"></iconify-icon> 4.2k</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 justify-end mt-2">
+                                <button onClick={handleRegenerate} disabled={isRegenerating} className="px-4 py-2 rounded-full bg-[#18181b] border border-white/5 text-xs text-[#888888] hover:text-white hover:bg-white/5 flex items-center gap-2 transition-all disabled:opacity-50 w-28 justify-center">
+                                    <iconify-icon icon="solar:refresh-linear" width="14" className={isRegenerating ? "animate-spin text-white" : ""}></iconify-icon>
+                                    {isRegenerating ? "Wait..." : "Regenerate"}
+                                </button>
+                                <button onClick={handleSave} disabled={isSaved} className="px-4 py-2 rounded-full bg-[#18181b] border border-white/5 text-xs text-[#888888] hover:text-white hover:bg-white/5 flex items-center gap-2 transition-all disabled:opacity-100 disabled:bg-green-500/10 disabled:text-green-500 disabled:border-green-500/20 w-24 justify-center">
+                                    <iconify-icon icon={isSaved ? "solar:check-circle-linear" : "solar:bookmark-linear"} width="14"></iconify-icon>
+                                    {isSaved ? "Saved!" : "Save"}
+                                </button>
+                                <button onClick={handleCopy} disabled={isCopied} className="px-4 py-2 rounded-full bg-white/10 border border-white/10 text-xs text-white hover:bg-white/20 flex items-center gap-2 transition-all disabled:opacity-100 disabled:bg-white disabled:text-black w-24 justify-center">
+                                    <iconify-icon icon={isCopied ? "solar:check-circle-bold" : "solar:copy-linear"} width="14"></iconify-icon>
+                                    {isCopied ? "Copied!" : "Copy"}
+                                </button>
+                            </div>
+                        </>
+                    )}
                 </div>
 
             </div>
@@ -465,9 +639,9 @@ export default function AIPostGenerator() {
                                 
                                 <p className="text-xs text-white/80 whitespace-pre-wrap leading-relaxed line-clamp-5 mb-4">{post.content}</p>
                                 
-                                {post.image && (
-                                    <div className="w-full h-28 rounded-lg overflow-hidden mb-4 border border-white/5">
-                                        <img src={post.image} className="w-full h-full object-cover" alt="Post attachment" />
+                                {post.image_url && (
+                                    <div className="w-full h-24 rounded-lg overflow-hidden border border-white/5 mb-4 opacity-80 group-hover:opacity-100 transition-opacity">
+                                        <img src={post.image_url} alt="Saved content" className="w-full h-full object-cover" />
                                     </div>
                                 )}
                                 
