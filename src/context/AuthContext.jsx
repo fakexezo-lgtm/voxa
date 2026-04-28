@@ -1,47 +1,178 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../utils/supabase';
 
 const AuthContext = createContext();
+const PROFILE_CACHE_KEY = 'penvox_profile_cache';
 
 export const useAuth = () => useContext(AuthContext);
+
+// Helper: read cached profile from localStorage
+const getCachedProfile = () => {
+  try {
+    const cached = localStorage.getItem(PROFILE_CACHE_KEY);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      // Cache is valid for 1 hour max
+      if (parsed._cachedAt && (Date.now() - parsed._cachedAt) < 3600000) {
+        const { _cachedAt, ...profile } = parsed;
+        return profile;
+      }
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+};
+
+// Helper: write profile to localStorage cache
+const setCachedProfile = (profile) => {
+  try {
+    if (profile) {
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ ...profile, _cachedAt: Date.now() }));
+    } else {
+      localStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+  } catch (e) { /* ignore */ }
+};
 
 export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState(null);
+  // Start with cached profile so UI is correct immediately on reload
+  const [profile, setProfile] = useState(() => getCachedProfile());
+
+  const fetchIdRef = useRef(0);
+
+  const fetchProfile = useCallback(async (userId, userEmail) => {
+    const currentFetchId = ++fetchIdRef.current;
+
+    try {
+      console.log('[Penvox Auth] fetchProfile started for:', userId);
+
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('*')
+        .eq('id', userId)
+        .single();
+
+      // Discard stale fetch
+      if (currentFetchId !== fetchIdRef.current) {
+        console.log('[Penvox Auth] Stale fetch discarded');
+        return;
+      }
+
+      console.log('[Penvox Auth] DB response — data:', data, 'error:', error);
+
+      let profileData;
+
+      if (error || !data) {
+        if (error && error.code !== 'PGRST116') {
+          console.error('[Penvox Auth] Profile query error:', error.message, error.code);
+          // If it's an auth error and we have cache, keep using cache
+          if (profile) {
+            console.log('[Penvox Auth] Keeping cached profile due to query error');
+            return;
+          }
+        }
+        profileData = { role: 'free', daily_count: 0 };
+      } else {
+        profileData = { ...data };
+        if (!profileData.role) profileData.role = 'free';
+        if (typeof profileData.daily_count !== 'number') profileData.daily_count = 0;
+      }
+
+      // Admin bypass
+      if (userEmail === 'hamzabukhari07@gmail.com') {
+        profileData = { ...profileData, role: 'admin', is_admin: true, email: userEmail };
+      }
+
+      console.log('[Penvox Auth] Setting profile:', profileData);
+      setProfile(profileData);
+      setCachedProfile(profileData);
+    } catch (err) {
+      console.error('[Penvox Auth] fetchProfile error:', err);
+      if (currentFetchId === fetchIdRef.current && !profile) {
+        // Only set default if we have nothing (no cache either)
+        setProfile({ role: 'free', daily_count: 0 });
+      }
+    }
+  }, [profile]);
 
   useEffect(() => {
-    // 1. Check active session on mount
-    const checkSession = async () => {
-      const { data: { session }, error } = await supabase.auth.getSession();
-      
-      if (session?.user) {
-        setIsAuthenticated(true);
-        setUser(session.user);
+    // Safety timeout — never stay stuck on loading forever
+    const safetyTimeout = setTimeout(() => {
+      setIsLoading(prev => {
+        if (prev) console.warn('[Penvox Auth] Safety timeout — ending loading state');
+        return false;
+      });
+    }, 5000);
+
+    // Task 1 & 8: Wait for session before rendering
+    const initAuth = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        console.log('[Penvox Auth] Initial session check:', session ? 'Found' : 'None', error || '');
+
+        if (session?.user) {
+          console.log('[Penvox Auth] Session user ID:', session.user.id);
+          setIsAuthenticated(true);
+          setUser(session.user);
+          await fetchProfile(session.user.id, session.user.email);
+        } else {
+          setIsAuthenticated(false);
+          setUser(null);
+          setProfile(null);
+          setCachedProfile(null);
+        }
+      } catch (err) {
+        console.error('[Penvox Auth] Init auth error:', err);
+      } finally {
+        setIsLoading(false);
+        clearTimeout(safetyTimeout);
       }
-      setIsLoading(false);
     };
 
-    checkSession();
+    initAuth();
 
-    // 2. Listen for auth changes (login, logout, token refresh)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    // Task 6: Add auth listener
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      console.log('[Penvox Auth] onAuthStateChange event:', event, 'UserID:', session?.user?.id);
+
       if (session?.user) {
         setIsAuthenticated(true);
         setUser(session.user);
-      } else {
+        // Always fetch fresh profile from DB
+        fetchProfile(session.user.id, session.user.email);
+      } else if (event === 'SIGNED_OUT') {
         setIsAuthenticated(false);
         setUser(null);
+        setProfile(null);
+        setCachedProfile(null);
       }
+
       setIsLoading(false);
     });
 
     return () => {
       subscription?.unsubscribe();
+      clearTimeout(safetyTimeout);
     };
+  }, [fetchProfile]);
+
+  const refetchProfile = useCallback(async () => {
+    if (user) {
+      await fetchProfile(user.id, user.email);
+    }
+  }, [user, fetchProfile]);
+
+  // Wrap setProfile to also update cache
+  const setProfileAndCache = useCallback((updater) => {
+    setProfile(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      setCachedProfile(next);
+      return next;
+    });
   }, []);
 
-  // Login via Supabase Magic Link or Email/Password
   const login = async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
@@ -70,12 +201,40 @@ export const AuthProvider = ({ children }) => {
     if (error) throw error;
   };
 
+  const loginWithGoogle = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/app/generate`
+      }
+    });
+    if (error) throw error;
+  };
+
   const logout = async () => {
-    await supabase.auth.signOut();
+    setIsAuthenticated(false);
+    setUser(null);
+    setProfile(null);
+    setCachedProfile(null);
+    setIsLoading(false);
+
+    Object.keys(localStorage).forEach(key => {
+      if (key.includes('supabase.auth.token') || key.includes('sb-')) {
+        localStorage.removeItem(key);
+      }
+    });
+
+    supabase.auth.signOut().catch(console.error);
+    window.location.href = '/';
   };
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, isLoading, user, login, signup, resetPassword, verifyOtp, updatePassword, logout }}>
+    <AuthContext.Provider value={{
+      isAuthenticated, isLoading, user, profile,
+      setProfile: setProfileAndCache,
+      refetchProfile,
+      login, signup, loginWithGoogle, resetPassword, verifyOtp, updatePassword, logout
+    }}>
       {children}
     </AuthContext.Provider>
   );

@@ -134,10 +134,10 @@ export default function LandingPage() {
             <nav className="fixed top-6 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-5xl">
                 <div className="rounded-full p-1 bg-white/[0.03] border border-white/10 backdrop-blur-2xl shadow-2xl flex items-center justify-between pl-6 pr-2 py-2">
                     <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-[#3B82F6] to-[#7C3FFC] flex items-center justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)]">
-                            <iconify-icon icon="solar:pen-new-square-bold" width="12" className="text-white"></iconify-icon>
+                        <div className="w-8 h-8 rounded-full overflow-hidden border border-white/10">
+                            <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
                         </div>
-                        <span className="font-semibold text-sm tracking-tight">PostGen</span>
+                        <span className="font-semibold text-sm tracking-tight">Penvox</span>
                     </div>
                     <div className="flex items-center gap-2">
                         {isAuthenticated ? (
@@ -447,10 +447,10 @@ export default function LandingPage() {
                 <div className="max-w-7xl mx-auto px-6 py-12 flex flex-col md:flex-row justify-between items-center gap-8">
                     <div className="flex flex-col items-center md:items-start gap-2">
                         <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center">
-                                <iconify-icon icon="solar:pen-new-square-bold" width="12" className="text-white"></iconify-icon>
+                            <div className="w-7 h-7 rounded-full overflow-hidden border border-white/10">
+                                <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
                             </div>
-                            <span className="font-medium text-sm">PostGen</span>
+                            <span className="font-medium text-sm">Penvox</span>
                         </div>
                         <span className="text-white/40 text-xs">Built by a developer, for creators</span>
                     </div>

@@ -2,14 +2,23 @@ import React, { useState } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
+import { isRealEmail } from '../utils/emailValidator';
 
 export default function Signup() {
   const navigate = useNavigate();
-  const { signup, isAuthenticated } = useAuth();
+  const { signup, loginWithGoogle, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '' });
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleLogin = async () => {
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setError(err.message || "Failed to login with Google");
+    }
+  };
 
   // Simplified password strength calculation
   const getStrength = (pass) => {
@@ -22,8 +31,15 @@ export default function Signup() {
   const strength = getStrength(formData.password);
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isLoading) return;
+    if (e && e.preventDefault) e.preventDefault();
+    
+    // 1. Double-fire protection: prevent call if already loading
+    if (isLoading) {
+      console.warn("Signup attempt blocked: already in progress");
+      return;
+    }
+
+    console.log("🚀 Signup triggered", { email: formData.email });
     setIsLoading(true);
     setError('');
     
@@ -33,12 +49,22 @@ export default function Signup() {
       return;
     }
 
+    if (!isRealEmail(formData.email)) {
+      setError("Please use a real email address (e.g. Gmail, Outlook). Disposable emails are not allowed.");
+      setIsLoading(false);
+      return;
+    }
+
     try {
       await signup(formData.email, formData.password);
       setIsSuccess(true);
+      console.log("✅ Signup triggered - check email for verification");
     } catch (err) {
+      console.error("❌ Signup error details:", err);
       if (err.message.includes('already registered')) {
         setError("Account already exists");
+      } else if (err.message.includes('rate limit')) {
+        setError("Too many requests. Please wait a minute before trying again.");
       } else {
         setError(err.message || "Failed to create account");
       }
@@ -57,10 +83,10 @@ export default function Signup() {
       
       <div className="relative z-20 w-full max-w-[400px] px-4">
         <div className="flex flex-col items-center mb-8">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#3B82F6] to-[#7C3FFC] flex items-center justify-center mb-3">
-                <iconify-icon icon="solar:pen-new-square-linear" width="14" className="text-white"></iconify-icon>
+            <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 mb-3">
+                <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
             </div>
-            <span className="text-white text-lg font-medium tracking-tight">PostGen</span>
+            <span className="text-white text-lg font-medium tracking-tight">Penvox</span>
         </div>
 
         <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
@@ -68,10 +94,13 @@ export default function Signup() {
             {isSuccess ? (
                 <div className="flex flex-col items-center text-center py-6">
                     <iconify-icon icon="solar:check-circle-bold" width="48" className="text-[#3B82F6] mb-4"></iconify-icon>
-                    <h2 className="text-white text-xl font-medium mb-2">Email verified successfully</h2>
-                    <p className="text-sm text-[#888888] mb-6">You can now access your account.</p>
-                    <Link to="/login" className="bg-white text-black px-6 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors">
-                      Go to Login
+                    <h2 className="text-white text-xl font-medium mb-2">Check your email</h2>
+                    <p className="text-sm text-[#888888] mb-6">
+                        Please check your email to verify your account. <br/>
+                        We've sent a link to <span className="text-white font-medium">{formData.email}</span>.
+                    </p>
+                    <Link to="/login" className="bg-white text-black px-8 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors">
+                      Back to Sign In
                     </Link>
                 </div>
             ) : (
@@ -150,7 +179,10 @@ export default function Signup() {
                     <div className="flex-1 h-px bg-white/5"></div>
                 </div>
 
-                <button className="w-full flex items-center justify-center gap-2 bg-[#18181b] border border-white/10 text-white text-sm rounded-full py-3 hover:bg-white/5 transition-colors">
+                <button 
+                  onClick={handleGoogleLogin}
+                  className="w-full flex items-center justify-center gap-2 bg-[#18181b] border border-white/10 text-white text-sm rounded-full py-3 hover:bg-white/5 transition-colors"
+                >
                     <iconify-icon icon="logos:google-icon"></iconify-icon>
                     Continue with Google
                 </button>

@@ -5,10 +5,18 @@ import BackgroundEffects from '../components/BackgroundEffects';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login, isAuthenticated } = useAuth();
+  const { login, loginWithGoogle, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleLogin = async () => {
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setError(err.message || "Failed to login with Google");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,10 +44,10 @@ export default function Login() {
       
       <div className="relative z-20 w-full max-w-[400px] px-4">
         <div className="flex flex-col items-center mb-8">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#3B82F6] to-[#7C3FFC] flex items-center justify-center mb-3">
-                <iconify-icon icon="solar:pen-new-square-linear" width="14" className="text-white"></iconify-icon>
+            <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 mb-3">
+                <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
             </div>
-            <span className="text-white text-lg font-medium tracking-tight">PostGen</span>
+            <span className="text-white text-lg font-medium tracking-tight">Penvox</span>
         </div>
 
         <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
@@ -91,7 +99,10 @@ export default function Login() {
                 <div className="flex-1 h-px bg-white/5"></div>
             </div>
 
-            <button className="w-full flex items-center justify-center gap-2 bg-[#18181b] border border-white/10 text-white text-sm rounded-full py-3 hover:bg-white/5 transition-colors">
+            <button 
+              onClick={handleGoogleLogin}
+              className="w-full flex items-center justify-center gap-2 bg-[#18181b] border border-white/10 text-white text-sm rounded-full py-3 hover:bg-white/5 transition-colors"
+            >
                 <iconify-icon icon="logos:google-icon"></iconify-icon>
                 Continue with Google
             </button>
