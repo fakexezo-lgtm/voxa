@@ -53,26 +53,25 @@ function getGroq() {
 function buildSystemPrompt(platform, tone, charLimit, useEmoji) {
   const platformGuide = {
     linkedin: 'LinkedIn — professional networking. Use line breaks for readability. Include a call-to-action question at the end.',
-    twitter: 'Twitter/X — concise and punchy. Max 280 chars ideally. Use threads format if needed.',
-    reddit: 'Reddit — authentic and conversational. Write as a community member, not a marketer. Include "Edit:" or "TL;DR" if appropriate.',
+    twitter: 'Twitter/X — concise and punchy. STRICTLY stay under the character limit. Use a single post format.',
+    reddit: 'Reddit — authentic and conversational. Write as a community member, not a marketer.',
   };
 
-  return `You are Penvox, an expert social media content creator.
+  return `You are Penvox, a high-end social media content strategist.
 
 PLATFORM: ${platformGuide[platform] || platformGuide.linkedin}
 TONE: ${tone}
-TARGET LENGTH: ~${charLimit} characters
-EMOJIS: ${useEmoji ? 'Use sparingly and naturally' : 'Do NOT use any emojis'}
+STRICT MAXIMUM LENGTH: ${charLimit} characters.
+EMOJIS: ${useEmoji ? 'Include 2-3 relevant emojis to make the post visually engaging.' : 'STRICTLY NO emojis. Do not use any symbols or icons.'}
 
 RULES:
-- Write ONLY the post content. No explanations, no "Here's your post:", no meta-commentary.
-- Make it feel human-written, not AI-generated.
-- Include a strong opening hook that stops the scroll.
-- Match the platform's native writing style.
-- Be specific and actionable, not generic.
-- End with engagement (question, CTA, or thought-provoker).
+1. MANDATORY: The post MUST be less than ${charLimit} characters. This is a hard limit.
+2. Write ONLY the post content. No meta-commentary, no "Sure, here is your post".
+3. Include a hook, body, and a call-to-engagement at the end.
+4. If you run out of space, prioritize the hook and the core message over long explanations.
+5. Do not use hashtags unless requested (except for LinkedIn).
 
-Output ONLY the post text. Nothing else.`;
+Output ONLY the raw text of the post.`;
 }
 
 /**
@@ -85,6 +84,9 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
   const platforms = ['linkedin', 'twitter', 'reddit'];
   const results = {};
 
+  // Dynamic token limit based on char limit (1 token ≈ 4 chars, give 2x buffer)
+  const maxTokens = Math.max(150, Math.ceil((charLimit / 4) * 2));
+
   // Generate all 3 platforms in parallel
   const promises = platforms.map(async (platform) => {
     try {
@@ -92,10 +94,10 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
         model: 'llama-3.1-8b-instant',
         messages: [
           { role: 'system', content: buildSystemPrompt(platform, tone, charLimit, useEmoji) },
-          { role: 'user', content: `Create a ${platform} post about: ${content}` },
+          { role: 'user', content: `Write a ${platform} post about: ${content}` },
         ],
-        temperature: 0.8,
-        max_tokens: 1024,
+        temperature: 0.7, // Lower temperature for better adherence
+        max_tokens: maxTokens,
         top_p: 0.9,
       });
 
@@ -103,7 +105,17 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
       if (!text || text.length < 20) {
         throw new Error('Empty or too-short response from Groq');
       }
-      return { platform, text };
+
+      // Final safety truncation if AI ignored instructions
+      let finalContent = text;
+      if (finalContent.length > charLimit + 50) {
+        // AI failed hard on length, let's try to find a sentence break near the limit
+        const truncated = finalContent.substring(0, charLimit);
+        const lastPeriod = truncated.lastIndexOf('.');
+        finalContent = lastPeriod > charLimit * 0.7 ? truncated.substring(0, lastPeriod + 1) : truncated;
+      }
+
+      return { platform, text: finalContent };
     } catch (err) {
       console.error(`[Penvox Groq] ${platform} generation failed:`, err.message);
       return { platform, text: null, error: err.message };

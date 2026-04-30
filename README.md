@@ -19,7 +19,7 @@
 - **Frontend**: React 18, Vite, GSAP (Advanced Animations), Tailwind CSS.
 - **Backend/API**: Vercel Serverless Functions (Node.js/TypeScript).
 - **Database**: Supabase (PostgreSQL, Auth, Real-time).
-- **AI Engine**: Groq (Llama 3 70B), Gemini 2.0 (Backup).
+- **AI Engine**: Groq (Llama 3 70B)
 - **Security**: Server-side validation, JWT-based auth, and rate limiting.
 
 ## 🚀 Getting Started
