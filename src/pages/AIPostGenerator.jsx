@@ -20,7 +20,7 @@ export default function AIPostGenerator() {
     const navigate = useNavigate();
 
     // Bulletproof Admin Check
-    const isAdmin = profile?.is_admin || user?.email === 'hamzabukhari07@gmail.com';
+    const isAdmin = profile?.is_admin === true;
     // Treat null profile (loading) as free — NEVER unlock features before profile loads
     const isFree = !isAdmin && (!profile || profile.role === 'free');
     const isPro = !isAdmin && profile?.role === 'pro';
@@ -56,6 +56,7 @@ export default function AIPostGenerator() {
     const [deleteConfirmPostId, setDeleteConfirmPostId] = useState(null);
     const [deletedPostBackup, setDeletedPostBackup] = useState(null);
     const [showUndoToast, setShowUndoToast] = useState(false);
+    const [postSource, setPostSource] = useState(null); // 'ai' | 'template'
 
     const fileInputRef = useRef(null);
 
@@ -68,25 +69,12 @@ export default function AIPostGenerator() {
     const bgContainerRef = useRef(null);
     const headerRef = useRef(null);
 
-    const [generatedPost, setGeneratedPost] = useState(() => {
-        // Task 2: Restore on reload
-        try {
-            const saved = localStorage.getItem('penvox_last_generated');
-            return saved ? JSON.parse(saved) : '';
-        } catch (e) { return ''; }
-    });
+    const [generatedPost, setGeneratedPost] = useState('');
     const [transcript, setTranscript] = useState('');
     const [isTranscriptExpanded, setIsTranscriptExpanded] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [inputText, setInputText] = useState('');
 
-    // Task 2: Store generatedPost in localStorage
-    useEffect(() => {
-        if (generatedPost) {
-            localStorage.setItem('penvox_last_generated', JSON.stringify(generatedPost));
-            setShowResult(true); // Ensure result is visible if restored
-        }
-    }, [generatedPost]);
 
     // Keep the animated background logic
     useEffect(() => {
@@ -276,7 +264,7 @@ export default function AIPostGenerator() {
         setGenerationProgress(5);
 
         const callApiWithRetry = async (payload, token, maxRetries = 2) => {
-            const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-post`;
+            const functionUrl = `/api/generate`;
             for (let i = 0; i <= maxRetries; i++) {
                 try {
                     abortControllerRef.current = new AbortController();
@@ -290,11 +278,6 @@ export default function AIPostGenerator() {
                     const resData = await response.json().catch(() => ({ error: 'Unknown server error' }));
                     
                     if (!response.ok) {
-                        // Special Handling for Supadata / Transcript Service issues
-                        if (response.status === 403 || response.status === 429 || resData.error?.toLowerCase().includes('restricted') || resData.error?.toLowerCase().includes('transcript')) {
-                            throw new Error("VIDEO_RESTRICTED");
-                        }
-
                         if (response.status >= 500 && i < maxRetries) {
                             console.warn(`Server error (attempt ${i + 1}), retrying...`);
                             await new Promise(r => setTimeout(r, 1000 * (i + 1)));
@@ -305,7 +288,6 @@ export default function AIPostGenerator() {
                     return resData;
                 } catch (err) {
                     if (err.name === 'AbortError') throw new Error("Request timed out.");
-                    if (err.message === "VIDEO_RESTRICTED") throw err; // Don't retry restricted
                     if (i === maxRetries) throw err;
                     await new Promise(r => setTimeout(r, 1000 * (i + 1)));
                 }
@@ -329,7 +311,8 @@ export default function AIPostGenerator() {
             if (data) {
                 // Task 4: Validate transcript
                 if (activeTab === 'youtube' && (!data.transcript || data.transcript.length < 50)) {
-                    throw new Error("Transcript not available for this video.");
+                    console.warn("[Penvox] Transcript unavailable, proceeding with basic generation.");
+                    // We don't throw anymore, the system will use the URL in the backend
                 }
 
                 setGenerationStep('Finalizing content...');
@@ -338,8 +321,12 @@ export default function AIPostGenerator() {
                 setTimeout(() => processResponse(data), 400);
             }
         } catch (err) {
-            if (err.message === "VIDEO_RESTRICTED") {
-                setErrorMsg("YouTube transcription service is currently restricted in this region. Please use the 'Write Idea' tab instead.");
+            if (err.message === "CAPTIONS_UNAVAILABLE" || err.message.toLowerCase().includes("transcript") || err.message.toLowerCase().includes("captions")) {
+                setErrorMsg("Captions are currently unavailable for this video. You can still generate a post! Switch to 'Write Idea' mode and describe what the video is about in a sentence or two.");
+            } else if (err.message.includes("wait 20 seconds") || err.message.includes("429")) {
+                setErrorMsg("You're going too fast! Please wait a few seconds before generating again.");
+            } else if (err.message.includes("daily limit")) {
+                setErrorMsg("You've reached your daily limit of 5 posts. Upgrade to Pro for unlimited generations!");
             } else {
                 setErrorMsg(err.message || 'Generation failed. Please try again.');
             }
@@ -363,6 +350,9 @@ export default function AIPostGenerator() {
 
     const processResponse = (data) => {
         console.log("Penvox: Processing API data...", data);
+
+        // Track generation source (ai vs template)
+        setPostSource(data.source || 'ai');
 
         if (data.transcript) {
             let cleanTranscript = data.transcript;
@@ -515,8 +505,21 @@ export default function AIPostGenerator() {
         const { error } = await supabase.from('posts').delete().eq('id', postId);
         if (error) console.error("Error deleting post:", error);
 
-        setTimeout(() => {
+        // Permanently delete image from storage after undo period expires
+        setTimeout(async () => {
             setShowUndoToast(false);
+            
+            // If the user didn't undo, and there was an image, delete it
+            if (postToDelete.image_url && !deletedPostBackup) {
+                // Extract path from Supabase URL: .../public/post-images/[path]
+                const urlParts = postToDelete.image_url.split('/post-images/');
+                if (urlParts.length > 1) {
+                    const storagePath = urlParts[1];
+                    console.log(`[Penvox Debug] Cleaning up orphaned image: ${storagePath}`);
+                    await supabase.storage.from('post-images').remove([storagePath]);
+                }
+            }
+            
             setDeletedPostBackup(null);
         }, 5000);
     };
@@ -561,7 +564,16 @@ export default function AIPostGenerator() {
                 {user && (
                     <div className="hidden sm:flex items-center gap-2 pr-3 border-r border-white/10">
                         {user.user_metadata?.avatar_url ? (
-                            <img src={user.user_metadata.avatar_url} alt="User Avatar" className="w-7 h-7 rounded-full object-cover border border-white/10" />
+                            <img 
+                                src={user.user_metadata.avatar_url} 
+                                alt="User Avatar" 
+                                className="w-7 h-7 rounded-full object-cover border border-white/10"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                    e.target.onerror = null; 
+                                    e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.user_metadata?.full_name || user.email)}&background=random`;
+                                }}
+                            />
                         ) : (
                             <div className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-xs text-white font-medium border border-white/10">
                                 {(user?.user_metadata?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
@@ -577,6 +589,12 @@ export default function AIPostGenerator() {
                 {user && (
                     <button onClick={() => setIsLogoutModalOpen(true)} className="sm:hidden flex items-center justify-center w-9 h-9 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-xl text-sm text-[#888888] hover:text-white transition-colors">
                         <iconify-icon icon="solar:logout-2-linear" width="16"></iconify-icon>
+                    </button>
+                )}
+                {isAdmin && (
+                    <button onClick={() => navigate('/admin')} className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:h-9 bg-blue-600/20 border border-blue-500/30 hover:bg-blue-600/30 hover:border-blue-500/50 rounded-xl text-sm text-blue-400 transition-all shadow-lg">
+                        <iconify-icon icon="solar:shield-keyhole-linear" width="16"></iconify-icon>
+                        <span className="font-medium hidden sm:inline">Admin Panel</span>
                     </button>
                 )}
                 <button onClick={handleOpenLibrary} className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:h-9 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-xl text-sm text-white transition-all hover:bg-white/5 group shadow-lg">
@@ -732,13 +750,14 @@ export default function AIPostGenerator() {
                                     <span className="text-[10px] text-[#888888]">Chars: {charCount}</span>
                                     <input
                                         type="range"
-                                        min="100"
-                                        max="1000"
+                                        min="50"
+                                        max="500"
+                                        step="10"
                                         value={charCount}
-                                        onChange={(e) => setCharCount(e.target.value)}
+                                        onChange={(e) => setCharCount(Number(e.target.value))}
                                         className="flex-1 h-1 bg-white/10 rounded-full appearance-none outline-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full cursor-pointer"
                                         style={{
-                                            background: `linear-gradient(to right, #3B82F6 ${(charCount - 100) / 900 * 100}%, rgba(255,255,255,0.1) ${(charCount - 100) / 900 * 100}%)`
+                                            background: `linear-gradient(to right, #3B82F6 ${(charCount - 50) / 450 * 100}%, rgba(255,255,255,0.1) ${(charCount - 50) / 450 * 100}%)`
                                         }}
                                     />
                                 </div>
@@ -804,7 +823,7 @@ export default function AIPostGenerator() {
                     <div className={`w-full flex-col transition-all duration-500 transform ${showResult ? 'flex opacity-100 translate-y-0' : 'hidden opacity-0 translate-y-4'}`}>
 
                         {/* Transcript Section - Completely Separate */}
-                        {transcript && (
+                        {transcript && activeTab === 'youtube' && (
                             <div className="w-full mb-8 bg-[#0a0a0a]/90 border border-white/5 rounded-[23px] overflow-hidden backdrop-blur-xl relative">
                                 <div className="absolute inset-0 rounded-[23px] bg-gradient-to-b from-white/10 to-transparent opacity-30 pointer-events-none"></div>
 
@@ -846,7 +865,19 @@ export default function AIPostGenerator() {
                         {generatedPost && (
                             <>
                                 <div className="flex items-center justify-between mb-3 w-full">
-                                    <span className="text-[10px] uppercase tracking-widest text-[#888888] font-medium ml-2">Result</span>
+                                    <div className="flex items-center gap-2 ml-2">
+                                        <span className="text-[10px] uppercase tracking-widest text-[#888888] font-medium">Result</span>
+                                        {postSource === 'template' && (
+                                            <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">
+                                                Template Assist
+                                            </span>
+                                        )}
+                                        {postSource === 'ai' && (
+                                            <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+                                                AI Generated
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="flex bg-[#18181b]/50 backdrop-blur-md rounded-full border border-white/5 p-1 gap-1">
                                         <button onClick={() => setPreviewTab('linkedin')} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors ${previewTab === 'linkedin' ? 'bg-[#0A66C2]/20 text-[#0A66C2]' : 'text-[#888888] hover:text-white'}`}>
                                             <iconify-icon icon="logos:linkedin-icon" width="12"></iconify-icon> LinkedIn
@@ -865,7 +896,24 @@ export default function AIPostGenerator() {
                                     <div className="relative bg-[#0a0a0a]/90 backdrop-blur-xl rounded-[23px] w-full p-5 sm:p-6 border border-white/5">
 
                                         <div className="flex items-center gap-3 mb-4">
-                                            <img src="/logo.png" alt="App Logo" className="w-10 h-10 rounded-full object-cover border border-white/10" />
+                                         <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
+                                            {user.user_metadata?.avatar_url ? (
+                                                <img 
+                                                    src={user.user_metadata.avatar_url} 
+                                                    alt="User Avatar" 
+                                                    className="w-full h-full object-cover"
+                                                    referrerPolicy="no-referrer"
+                                                    onError={(e) => {
+                                                        e.target.onerror = null;
+                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.user_metadata?.full_name || user.email)}&background=random`;
+                                                    }}
+                                                />
+                                            ) : (
+                                                <div className="w-full h-full bg-white/10 flex items-center justify-center text-xs text-white font-medium">
+                                                    {(user?.user_metadata?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
+                                                </div>
+                                            )}
+                                        </div>
                                             <div className="flex flex-col">
                                                 <span className="text-sm font-medium text-white flex items-center gap-1">
                                                     {user?.user_metadata?.full_name || user?.email?.split('@')[0] || "User"}

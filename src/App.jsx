@@ -9,6 +9,9 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Onboarding from './pages/Onboarding';
 
+import Pricing from './pages/Pricing';
+import AdminDashboard from './pages/AdminDashboard';
+
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) return <div className="min-h-screen bg-[#030303] text-white flex justify-center items-center">Loading...</div>;
@@ -22,6 +25,7 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/pricing" element={<Pricing />} />
           {/* Auth Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
@@ -36,6 +40,12 @@ function App() {
             </ProtectedRoute>
           } />
           
+          <Route path="/admin" element={
+            <ProtectedRoute>
+              <AdminDashboard />
+            </ProtectedRoute>
+          } />
+
           {/* Fallbacks */}
           <Route path="/app" element={<Navigate to="/app/generate" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />

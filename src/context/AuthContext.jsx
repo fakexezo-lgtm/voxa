@@ -78,12 +78,17 @@ export const AuthProvider = ({ children }) => {
         profileData = { ...data };
         if (!profileData.role) profileData.role = 'free';
         if (typeof profileData.daily_count !== 'number') profileData.daily_count = 0;
+
+        // NEW: Check if it's a new day and reset count visually if so (UTC consistent)
+        const todayUTC = new Date().toISOString().split('T')[0];
+        const lastUTC = profileData.last_request_time ? new Date(profileData.last_request_time).toISOString().split('T')[0] : null;
+        
+        if (lastUTC && lastUTC !== todayUTC) {
+          profileData.daily_count = 0;
+        }
       }
 
-      // Admin bypass
-      if (userEmail === 'hamzabukhari07@gmail.com') {
-        profileData = { ...profileData, role: 'admin', is_admin: true, email: userEmail };
-      }
+      // Admin bypass removed. DB trigger handles admin role now.
 
       console.log('[Penvox Auth] Setting profile:', profileData);
       setProfile(profileData);
