@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../utils/supabase';
+import PaymentModal from '../components/PaymentModal';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -28,6 +29,7 @@ export default function AIPostGenerator() {
     const [lastRequestTime, setLastRequestTime] = useState(0);
     const [cooldownRemaining, setCooldownRemaining] = useState(0);
     const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
     const [upgradeFeature, setUpgradeFeature] = useState('');
 
     const [activeTab, setActiveTab] = useState('idea');
@@ -57,6 +59,8 @@ export default function AIPostGenerator() {
     const [deletedPostBackup, setDeletedPostBackup] = useState(null);
     const [showUndoToast, setShowUndoToast] = useState(false);
     const [postSource, setPostSource] = useState(null); // 'ai' | 'template'
+    const [latestPayment, setLatestPayment] = useState(null);
+    const [showPaymentAlert, setShowPaymentAlert] = useState(false);
 
     const fileInputRef = useRef(null);
 
@@ -226,6 +230,53 @@ export default function AIPostGenerator() {
         };
     }, [user?.id]);
 
+    // Fetch latest payment status
+    useEffect(() => {
+        if (!user?.id) return;
+
+        const fetchPaymentStatus = async () => {
+            const { data, error } = await supabase
+                .from('payments')
+                .select('*')
+                .eq('user_id', user.id)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .single();
+
+            if (!error && data) {
+                setLatestPayment(data);
+                // Only show alert for recent or pending/rejected status
+                if (data.status === 'pending' || data.status === 'rejected' ||
+                    (data.status === 'approved' && new Date(data.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
+                    setShowPaymentAlert(true);
+                }
+            }
+        };
+
+        fetchPaymentStatus();
+
+        // Subscribe to payment changes
+        const channel = supabase
+            .channel(`payment-status-${user.id}`)
+            .on('postgres_changes', {
+                event: 'UPDATE',
+                schema: 'public',
+                table: 'payments',
+                filter: `user_id=eq.${user.id}`
+            }, (payload) => {
+                setLatestPayment(payload.new);
+                setShowPaymentAlert(true);
+                if (payload.new.status === 'approved') {
+                    refetchProfile();
+                }
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [user?.id]);
+
     const openUpgradeModal = (feature) => {
         setUpgradeFeature(feature);
         setIsUpgradeModalOpen(true);
@@ -276,7 +327,7 @@ export default function AIPostGenerator() {
                     });
 
                     const resData = await response.json().catch(() => ({ error: 'Unknown server error' }));
-                    
+
                     if (!response.ok) {
                         if (response.status >= 500 && i < maxRetries) {
                             console.warn(`Server error (attempt ${i + 1}), retrying...`);
@@ -323,10 +374,19 @@ export default function AIPostGenerator() {
         } catch (err) {
             if (err.message === "CAPTIONS_UNAVAILABLE" || err.message.toLowerCase().includes("transcript") || err.message.toLowerCase().includes("captions")) {
                 setErrorMsg("Captions are currently unavailable for this video. You can still generate a post! Switch to 'Write Idea' mode and describe what the video is about in a sentence or two.");
+            } else if (err.message.includes("DAILY_POST_LIMIT")) {
+                setErrorMsg(`You reached your daily limit of ${profile?.role === 'pro' ? '50' : '5'} posts. Please wait until tomorrow.`);
+            } else if (err.message.includes("PRO_FEATURE")) {
+                setErrorMsg("YouTube is a Pro feature. Please upgrade to use this!");
+                openUpgradeModal('YouTube to Post');
+            } else if (err.message.includes("DAILY_YT_LIMIT")) {
+                setErrorMsg("YouTube daily limit reached (2/day). Please wait until tomorrow.");
+            } else if (err.message.includes("MONTHLY_YT_LIMIT")) {
+                setErrorMsg("YouTube monthly limit reached (10/month). Please wait until next month.");
+            } else if (err.message.includes("GLOBAL_LIMIT")) {
+                setErrorMsg("YouTube temporarily unavailable due to high system load. Please try again later or use 'Write Idea' mode.");
             } else if (err.message.includes("wait 20 seconds") || err.message.includes("429")) {
                 setErrorMsg("You're going too fast! Please wait a few seconds before generating again.");
-            } else if (err.message.includes("daily limit")) {
-                setErrorMsg("You've reached your daily limit of 5 posts. Upgrade to Pro for unlimited generations!");
             } else {
                 setErrorMsg(err.message || 'Generation failed. Please try again.');
             }
@@ -508,7 +568,7 @@ export default function AIPostGenerator() {
         // Permanently delete image from storage after undo period expires
         setTimeout(async () => {
             setShowUndoToast(false);
-            
+
             // If the user didn't undo, and there was an image, delete it
             if (postToDelete.image_url && !deletedPostBackup) {
                 // Extract path from Supabase URL: .../public/post-images/[path]
@@ -519,7 +579,7 @@ export default function AIPostGenerator() {
                     await supabase.storage.from('post-images').remove([storagePath]);
                 }
             }
-            
+
             setDeletedPostBackup(null);
         }, 5000);
     };
@@ -560,19 +620,15 @@ export default function AIPostGenerator() {
                 </div>
             </div>
 
-            <div className="absolute top-4 right-4 sm:top-8 sm:right-8 z-40 flex items-center gap-3">
+            <div className="absolute top-4 right-4 sm:top-8 sm:right-8 z-40 flex items-center gap-2 sm:gap-3">
                 {user && (
                     <div className="hidden sm:flex items-center gap-2 pr-3 border-r border-white/10">
                         {user.user_metadata?.avatar_url ? (
-                            <img 
-                                src={user.user_metadata.avatar_url} 
-                                alt="User Avatar" 
+                            <img
+                                src={user.user_metadata.avatar_url}
+                                alt="User Avatar"
                                 className="w-7 h-7 rounded-full object-cover border border-white/10"
                                 referrerPolicy="no-referrer"
-                                onError={(e) => {
-                                    e.target.onerror = null; 
-                                    e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.user_metadata?.full_name || user.email)}&background=random`;
-                                }}
                             />
                         ) : (
                             <div className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-xs text-white font-medium border border-white/10">
@@ -587,25 +643,25 @@ export default function AIPostGenerator() {
                 )}
                 {/* Mobile Logout */}
                 {user && (
-                    <button onClick={() => setIsLogoutModalOpen(true)} className="sm:hidden flex items-center justify-center w-9 h-9 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-xl text-sm text-[#888888] hover:text-white transition-colors">
+                    <button onClick={() => setIsLogoutModalOpen(true)} className="sm:hidden flex items-center justify-center w-8 h-8 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-lg text-sm text-[#888888] hover:text-white transition-colors">
                         <iconify-icon icon="solar:logout-2-linear" width="16"></iconify-icon>
                     </button>
                 )}
                 {isAdmin && (
-                    <button onClick={() => navigate('/admin')} className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:h-9 bg-blue-600/20 border border-blue-500/30 hover:bg-blue-600/30 hover:border-blue-500/50 rounded-xl text-sm text-blue-400 transition-all shadow-lg">
-                        <iconify-icon icon="solar:shield-keyhole-linear" width="16"></iconify-icon>
-                        <span className="font-medium hidden sm:inline">Admin Panel</span>
+                    <button onClick={() => navigate('/admin')} className="flex items-center gap-2 px-2.5 sm:px-4 py-1.5 sm:h-9 bg-blue-600/20 border border-blue-500/30 hover:bg-blue-600/30 hover:border-blue-500/50 rounded-lg sm:rounded-xl text-xs sm:text-sm text-blue-400 transition-all shadow-lg">
+                        <iconify-icon icon="solar:shield-keyhole-linear" width="14" className="sm:w-[16px]"></iconify-icon>
+                        <span className="font-medium hidden xs:inline sm:inline">Admin</span>
                     </button>
                 )}
-                <button onClick={handleOpenLibrary} className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:h-9 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-xl text-sm text-white transition-all hover:bg-white/5 group shadow-lg">
-                    <iconify-icon icon="solar:folder-with-files-linear" width="16" className="text-[#888888] group-hover:text-white transition-colors"></iconify-icon>
-                    <span className="font-medium hidden sm:inline">Library</span>
+                <button onClick={handleOpenLibrary} className="flex items-center gap-2 px-2.5 sm:px-4 py-1.5 sm:h-9 bg-[#18181b] border border-white/10 hover:border-white/20 rounded-lg sm:rounded-xl text-xs sm:text-sm text-white transition-all hover:bg-white/5 group shadow-lg">
+                    <iconify-icon icon="solar:folder-with-files-linear" width="14" className="text-[#888888] group-hover:text-white transition-colors sm:w-[16px]"></iconify-icon>
+                    <span className="font-medium hidden xs:inline sm:inline">Library</span>
                     {isLoadingLibrary && savedPosts.length === 0 ? (
-                        <div className="flex items-center justify-center min-w-5 h-5 px-1.5 ml-1 bg-white/5 rounded-full animate-pulse">
+                        <div className="flex items-center justify-center min-w-4 h-4 sm:min-w-5 sm:h-5 px-1 ml-1 bg-white/5 rounded-full animate-pulse">
                             <iconify-icon icon="solar:spinner-linear" width="10" className="animate-spin text-[#888888]"></iconify-icon>
                         </div>
                     ) : (
-                        <span className="flex items-center justify-center min-w-5 h-5 px-1.5 bg-white/10 text-white text-[10px] font-medium rounded-full ml-1">{savedPosts.length}</span>
+                        <span className="flex items-center justify-center min-w-4 h-4 sm:min-w-5 sm:h-5 px-1 bg-white/10 text-white text-[9px] sm:text-[10px] font-medium rounded-full ml-1">{savedPosts.length}</span>
                     )}
                 </button>
             </div>
@@ -619,26 +675,75 @@ export default function AIPostGenerator() {
                                 {errorMsg}
                             </div>
                         )}
-                        <div className="w-12 h-12 rounded-full overflow-hidden mb-6 flex-shrink-0 relative">
-                            <img src="/logo.png" alt="App Logo" className="w-full h-full object-cover opacity-100" />
-                        </div>
 
-                        <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-white mb-3 text-center flex flex-wrap justify-center gap-x-2 leading-tight">
+                        {showPaymentAlert && latestPayment && (
+                            <div className={`w-full mb-6 p-4 rounded-2xl border flex items-center justify-between gap-4 animate-in slide-in-from-top-4 duration-500 ${latestPayment.status === 'pending' ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-500' :
+                                latestPayment.status === 'approved' ? 'bg-green-500/10 border-green-500/20 text-green-500' :
+                                    'bg-red-500/10 border-red-500/20 text-red-400'
+                                }`}>
+                                <div className="flex items-center gap-3">
+                                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${latestPayment.status === 'pending' ? 'bg-yellow-500/20' :
+                                        latestPayment.status === 'approved' ? 'bg-green-500/20' :
+                                            'bg-red-500/20'
+                                        }`}>
+                                        <iconify-icon icon={
+                                            latestPayment.status === 'pending' ? "solar:clock-circle-bold" :
+                                                latestPayment.status === 'approved' ? "solar:check-circle-bold" :
+                                                    "solar:danger-circle-bold"
+                                        } width="18"></iconify-icon>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-bold uppercase tracking-widest">
+                                            {latestPayment.status === 'pending' ? 'Payment Under Review' :
+                                                latestPayment.status === 'approved' ? 'Upgrade Successful' :
+                                                    'Payment Rejected'}
+                                        </p>
+                                        <p className="text-[10px] opacity-70">
+                                            {latestPayment.status === 'pending' ? 'Your Pro upgrade will be activated within 5 to 20 minutes maximum.' :
+                                                latestPayment.status === 'approved' ? 'You are now a Pro member! Enjoy unlimited features.' :
+                                                    'There was an issue with your payment. Please contact support.'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <button onClick={() => setShowPaymentAlert(false)} className="text-current opacity-50 hover:opacity-100 transition-opacity">
+                                    <iconify-icon icon="solar:close-circle-linear" width="18"></iconify-icon>
+                                </button>
+                            </div>
+                        )}
+                        <Link to="/" className="w-12 h-12 rounded-full overflow-hidden mb-6 flex-shrink-0 relative hover:opacity-80 transition-opacity">
+                            <img src="/logo.png" alt="App Logo" className="w-full h-full object-cover opacity-100" />
+                        </Link>
+
+                        <h1 className="text-2xl sm:text-4xl font-medium tracking-tight text-white mb-3 text-center flex flex-wrap justify-center gap-x-2 leading-tight">
                             <div className="overflow-hidden inline-block"><span className="reveal-text inline-block transform translate-y-full">Generate</span></div>
                             <div className="overflow-hidden inline-block"><span className="reveal-text inline-block transform translate-y-full">better</span></div>
                             <div className="overflow-hidden inline-block"><span className="reveal-text inline-block transform translate-y-full">posts</span></div>
                             <div className="overflow-hidden inline-block"><span className="reveal-text inline-block transform translate-y-full">with</span></div>
                             <div className="overflow-hidden inline-block"><span className="reveal-text inline-block transform translate-y-full text-[#3B82F6]">AI</span></div>
                         </h1>
-                        <p id="hero-subtitle" className="text-sm text-[#888888] text-center max-w-md opacity-0">Transform your scattered ideas into engaging social media content instantly.</p>
+                        <p id="hero-subtitle" className="text-xs sm:text-sm text-[#888888] text-center max-w-[280px] sm:max-w-md opacity-0">Transform your scattered ideas into engaging social media content instantly.</p>
 
-                        <div className="flex items-center gap-3 mt-6">
-                            <div className={`px-4 py-1.5 rounded-full border text-[10px] uppercase tracking-[0.15em] font-bold shadow-lg ${isAdmin ? 'border-yellow-500/50 bg-yellow-500/20 text-yellow-500' : profile?.role === 'pro' ? 'border-[#3B82F6]/30 bg-[#3B82F6]/10 text-[#3B82F6]' : 'border-white/10 bg-white/5 text-[#888888]'}`}>
-                                {isAdmin ? '👑 Unlimited Access' : `${profile?.role || 'free'} Plan`}
+                        <div className="flex flex-col gap-1 mt-6 text-center">
+                            <div className="flex items-center justify-center gap-3">
+                                <div className={`px-4 py-1.5 rounded-full border text-[10px] uppercase tracking-[0.15em] font-bold shadow-lg ${isAdmin ? 'border-yellow-500/50 bg-yellow-500/20 text-yellow-500' : profile?.role === 'pro' ? 'border-[#3B82F6]/30 bg-[#3B82F6]/10 text-[#3B82F6]' : 'border-white/10 bg-white/5 text-[#888888]'}`}>
+                                    {isAdmin ? '👑 Unlimited Access' : `${profile?.role || 'free'} Plan`}
+                                </div>
                             </div>
-                            {(!isAdmin && profile && profile.role !== 'pro') && (
-                                <div className="text-[10px] text-[#888888] uppercase tracking-widest font-medium">
-                                    {Math.max(0, 5 - (profile.daily_count || 0))} generations left today
+
+                            {!isAdmin && profile && (
+                                <div className="flex flex-col gap-1 mt-2">
+                                    <div className="text-[10px] text-white/60 uppercase tracking-widest font-medium">
+                                        {Math.max(0, (profile.role === 'pro' ? 50 : 5) - (profile.daily_count || 0))} posts left today
+                                    </div>
+                                    {profile.role === 'pro' ? (
+                                        <div className="text-[9px] text-[#3B82F6] uppercase tracking-widest font-bold">
+                                            YouTube: {Math.max(0, 2 - (profile.youtube_daily_count || 0))} left today ({Math.max(0, 10 - (profile.youtube_monthly_count || 0))} left this month)
+                                        </div>
+                                    ) : (
+                                        <div className="text-[9px] text-gray-600 uppercase tracking-widest font-medium">
+                                            YouTube available in Pro plan
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -704,16 +809,16 @@ export default function AIPostGenerator() {
                                 </div>
                             )}
 
-                            <div className="flex items-center justify-between px-4 py-3 bg-black/20 border-t border-white/5 gap-2 overflow-visible custom-scrollbar rounded-b-[23px]">
+                            <div className="flex flex-wrap items-center justify-between px-3 sm:px-4 py-3 bg-black/20 border-t border-white/5 gap-y-3 sm:gap-2 overflow-visible custom-scrollbar rounded-b-[23px]">
 
                                 <div className="relative flex items-center">
-                                    <span className="text-[10px] text-[#888888] mr-2">Tone:</span>
-                                    <button onClick={() => setIsToneOpen(!isToneOpen)} className="flex items-center gap-2 px-3 py-1.5 rounded-full hover:bg-white/5 transition-colors text-xs text-[#888888] hover:text-white flex-shrink-0">
+                                    <span className="text-[10px] text-[#888888] mr-1 sm:mr-2">Tone:</span>
+                                    <button onClick={() => setIsToneOpen(!isToneOpen)} className="flex items-center gap-1.5 px-2 py-1.5 rounded-full hover:bg-white/5 transition-colors text-[11px] sm:text-xs text-[#888888] hover:text-white flex-shrink-0">
                                         <span>{tone}</span>
-                                        <iconify-icon icon="solar:alt-arrow-down-linear" width="14"></iconify-icon>
+                                        <iconify-icon icon="solar:alt-arrow-down-linear" width="12"></iconify-icon>
                                     </button>
                                     {isToneOpen && (
-                                        <div className="absolute bottom-full left-0 mb-2 w-36 bg-[#18181b] border border-white/10 rounded-xl shadow-2xl z-[100] overflow-hidden">
+                                        <div className="absolute bottom-full left-0 mb-2 w-32 sm:w-36 bg-[#18181b] border border-white/10 rounded-xl shadow-2xl z-[100] overflow-hidden">
                                             {[
                                                 { name: 'Professional', free: true },
                                                 { name: 'Casual', free: false },
@@ -744,10 +849,10 @@ export default function AIPostGenerator() {
                                     )}
                                 </div>
 
-                                <div className="w-px h-4 bg-white/5 flex-shrink-0 mx-1"></div>
+                                <div className="hidden sm:block w-px h-4 bg-white/5 flex-shrink-0 mx-1"></div>
 
-                                <div className="flex items-center gap-2 px-2 flex-shrink-0 w-32 sm:w-40">
-                                    <span className="text-[10px] text-[#888888]">Chars: {charCount}</span>
+                                <div className="flex items-center gap-2 px-1 sm:px-2 flex-shrink-0 w-full sm:w-auto order-last sm:order-none pt-2 sm:pt-0 border-t border-white/5 sm:border-none mt-1 sm:mt-0">
+                                    <span className="text-[10px] text-[#888888] whitespace-nowrap">Chars: {charCount}</span>
                                     <input
                                         type="range"
                                         min="50"
@@ -762,11 +867,11 @@ export default function AIPostGenerator() {
                                     />
                                 </div>
 
-                                <div className="w-px h-4 bg-white/5 flex-shrink-0 mx-1"></div>
+                                <div className="hidden sm:block w-px h-4 bg-white/5 flex-shrink-0 mx-1"></div>
 
-                                <button className="flex items-center gap-2 px-2 group flex-shrink-0" onClick={() => setEmojiOn(!emojiOn)}>
+                                <button className="flex items-center gap-2 px-1 group flex-shrink-0 ml-auto sm:ml-0" onClick={() => setEmojiOn(!emojiOn)}>
                                     <span className="text-[10px] text-[#888888] group-hover:text-white transition-colors">Emoji</span>
-                                    <iconify-icon icon="solar:emoji-funny-circle-linear" width="16" className="text-[#888888] group-hover:text-white transition-colors"></iconify-icon>
+                                    <iconify-icon icon="solar:emoji-funny-circle-linear" width="14" className="text-[#888888] group-hover:text-white transition-colors"></iconify-icon>
                                     <div className={`w-7 h-4 rounded-full relative transition-colors ${emojiOn ? 'bg-[#3B82F6]' : 'bg-white/10'}`}>
                                         <div className={`absolute top-0.5 w-3 h-3 rounded-full transition-transform ${emojiOn ? 'right-0.5 bg-white translate-x-0' : 'right-0.5 bg-[#888888] -translate-x-[12px]'}`}></div>
                                     </div>
@@ -864,16 +969,16 @@ export default function AIPostGenerator() {
                         {/* Post Preview Section */}
                         {generatedPost && (
                             <>
-                                <div className="flex items-center justify-between mb-3 w-full">
-                                    <div className="flex items-center gap-2 ml-2">
-                                        <span className="text-[10px] uppercase tracking-widest text-[#888888] font-medium">Result</span>
+                                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between mb-3 w-full gap-y-2">
+                                    <div className="flex items-center gap-1.5 sm:gap-2 ml-1 sm:ml-2">
+                                        <span className="text-[9px] sm:text-[10px] uppercase tracking-widest text-[#888888] font-medium">Result</span>
                                         {postSource === 'template' && (
-                                            <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">
+                                            <span className="text-[8px] sm:text-[9px] whitespace-nowrap uppercase tracking-wider font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">
                                                 Template Assist
                                             </span>
                                         )}
                                         {postSource === 'ai' && (
-                                            <span className="text-[9px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+                                            <span className="text-[8px] sm:text-[9px] whitespace-nowrap uppercase tracking-wider font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
                                                 AI Generated
                                             </span>
                                         )}
@@ -896,24 +1001,24 @@ export default function AIPostGenerator() {
                                     <div className="relative bg-[#0a0a0a]/90 backdrop-blur-xl rounded-[23px] w-full p-5 sm:p-6 border border-white/5">
 
                                         <div className="flex items-center gap-3 mb-4">
-                                         <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
-                                            {user.user_metadata?.avatar_url ? (
-                                                <img 
-                                                    src={user.user_metadata.avatar_url} 
-                                                    alt="User Avatar" 
-                                                    className="w-full h-full object-cover"
-                                                    referrerPolicy="no-referrer"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.user_metadata?.full_name || user.email)}&background=random`;
-                                                    }}
-                                                />
-                                            ) : (
-                                                <div className="w-full h-full bg-white/10 flex items-center justify-center text-xs text-white font-medium">
-                                                    {(user?.user_metadata?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
-                                                </div>
-                                            )}
-                                        </div>
+                                            <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
+                                                {user.user_metadata?.avatar_url ? (
+                                                    <img
+                                                        src={user.user_metadata.avatar_url}
+                                                        alt="User Avatar"
+                                                        className="w-full h-full object-cover"
+                                                        referrerPolicy="no-referrer"
+                                                        onError={(e) => {
+                                                            e.target.onerror = null;
+                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.user_metadata?.full_name || user.email)}&background=random`;
+                                                        }}
+                                                    />
+                                                ) : (
+                                                    <div className="w-full h-full bg-white/10 flex items-center justify-center text-xs text-white font-medium">
+                                                        {(user?.user_metadata?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase()}
+                                                    </div>
+                                                )}
+                                            </div>
                                             <div className="flex flex-col">
                                                 <span className="text-sm font-medium text-white flex items-center gap-1">
                                                     {user?.user_metadata?.full_name || user?.email?.split('@')[0] || "User"}
@@ -1110,20 +1215,36 @@ export default function AIPostGenerator() {
                             <div className="w-16 h-16 rounded-full bg-[#3B82F6]/10 border border-[#3B82F6]/20 flex items-center justify-center mx-auto mb-6">
                                 <iconify-icon icon="solar:crown-minimalistic-bold-duotone" width="32" className="text-[#3B82F6]"></iconify-icon>
                             </div>
-                            <h3 className="text-xl text-white font-medium mb-2">Upgrade to Pro</h3>
-                            <p className="text-sm text-[#888888] mb-8">
-                                The <span className="text-white font-medium">{upgradeFeature}</span> feature is only available for Pro users. Get unlimited access to all premium features.
+                            <h3 className="text-xl text-white font-medium mb-1">Upgrade to Pro</h3>
+                            <div className="text-[#3B82F6] text-lg font-bold mb-4">₨1499 / month</div>
+                            <p className="text-xs text-[#888888] mb-8">
+                                The <span className="text-white font-medium">{upgradeFeature}</span> feature is only available for serious creators. Get full access and scale your presence.
                             </p>
+
+                            <div className="mt-8 flex flex-col gap-3 mb-8">
+                                {[
+                                    '50 posts per day',
+                                    'YouTube to post (2/day, 10/month)',
+                                    'All platforms (LinkedIn, X, Reddit)',
+                                    'Faster generation & Full quality',
+                                    'Full Library access'
+                                ].map((item, i) => (
+                                    <div key={i} className="flex items-center gap-2 text-left text-[11px] text-[#888888]">
+                                        <iconify-icon icon="solar:check-circle-bold" className="text-[#3B82F6]"></iconify-icon>
+                                        {item}
+                                    </div>
+                                ))}
+                            </div>
 
                             <div className="flex flex-col gap-3">
                                 <button
                                     onClick={() => {
-                                        window.open('mailto:support@penvox.com?subject=Upgrade to Pro', '_blank');
                                         setIsUpgradeModalOpen(false);
+                                        setIsPaymentModalOpen(true);
                                     }}
-                                    className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors shadow-lg shadow-white/5"
+                                    className="w-full bg-[#3B82F6] text-white rounded-full py-3 text-sm font-bold hover:bg-[#3B82F6]/90 transition-colors shadow-lg shadow-[#3B82F6]/20"
                                 >
-                                    Contact to Upgrade
+                                    Get Pro Now
                                 </button>
                                 <button
                                     onClick={() => setIsUpgradeModalOpen(false)}
@@ -1131,25 +1252,6 @@ export default function AIPostGenerator() {
                                 >
                                     Maybe Later
                                 </button>
-                            </div>
-
-                            <div className="mt-8 flex flex-col gap-2">
-                                <div className="flex items-center gap-2 text-left text-[10px] text-[#888888]">
-                                    <iconify-icon icon="solar:check-circle-bold" className="text-[#3B82F6]"></iconify-icon>
-                                    Unlimited post generations
-                                </div>
-                                <div className="flex items-center gap-2 text-left text-[10px] text-[#888888]">
-                                    <iconify-icon icon="solar:check-circle-bold" className="text-[#3B82F6]"></iconify-icon>
-                                    YouTube video to post conversion
-                                </div>
-                                <div className="flex items-center gap-2 text-left text-[10px] text-[#888888]">
-                                    <iconify-icon icon="solar:check-circle-bold" className="text-[#3B82F6]"></iconify-icon>
-                                    Save posts to your library
-                                </div>
-                                <div className="flex items-center gap-2 text-left text-[10px] text-[#888888]">
-                                    <iconify-icon icon="solar:check-circle-bold" className="text-[#3B82F6]"></iconify-icon>
-                                    Advanced tone profiles
-                                </div>
                             </div>
                         </div>
                     </div>
@@ -1184,6 +1286,8 @@ export default function AIPostGenerator() {
                     </button>
                 </div>
             )}
+            {/* Payment Modal */}
+            {isPaymentModalOpen && <PaymentModal onClose={() => setIsPaymentModalOpen(false)} />}
         </section>
     );
 }

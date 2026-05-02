@@ -13,15 +13,16 @@ export function extractVideoId(url) {
 
 /**
  * Fetch transcript from YouTube. Tries without language first, then English fallback.
- * Returns { text, language, error }
+ * FALLBACK: If captions fail, tries to fetch the video title.
+ * Returns { text, language, error, isFallback }
  */
 export async function fetchTranscript(videoId) {
-  // Attempt 1: Fetch without forcing any language (best compatibility)
+  // Attempt 1: Fetch without forcing any language
   try {
     const data = await YoutubeTranscript.fetchTranscript(videoId);
     if (data && data.length > 0) {
       const text = data.map((t) => t.text).join(' ');
-      return { text, language: 'auto', error: null };
+      return { text, language: 'auto', error: null, isFallback: false };
     }
   } catch (err) {
     console.warn('[Penvox Transcript] Auto-lang attempt failed:', err.message);
@@ -32,10 +33,34 @@ export async function fetchTranscript(videoId) {
     const data = await YoutubeTranscript.fetchTranscript(videoId, { lang: 'en' });
     if (data && data.length > 0) {
       const text = data.map((t) => t.text).join(' ');
-      return { text, language: 'en', error: null };
+      return { text, language: 'en', error: null, isFallback: false };
     }
   } catch (err) {
     console.warn('[Penvox Transcript] English attempt failed:', err.message);
+  }
+
+  // Attempt 3: Metadata Fallback (Get Title)
+  try {
+    console.log('[Penvox Transcript] Attempting metadata fallback for:', videoId);
+    const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      }
+    });
+    const html = await res.text();
+    const titleMatch = html.match(/<title>(.*?) - YouTube<\/title>/i);
+    
+    if (titleMatch && titleMatch[1]) {
+      const title = titleMatch[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      return { 
+        text: `Video Title: ${title}. (Note: Full transcript unavailable, generating based on title)`, 
+        language: 'meta', 
+        error: null, 
+        isFallback: true 
+      };
+    }
+  } catch (err) {
+    console.error('[Penvox Transcript] Metadata fallback failed:', err.message);
   }
 
   return { text: null, language: null, error: 'CAPTIONS_UNAVAILABLE' };

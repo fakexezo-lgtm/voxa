@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
+import LoadingButton from '../components/ui/LoadingButton';
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -85,12 +86,12 @@ export default function ForgotPassword() {
       <BackgroundEffects />
       
       <div className="relative z-20 w-full max-w-[400px] px-4">
-        <div className="flex flex-col items-center mb-8">
+        <Link to="/" className="flex flex-col items-center mb-8 hover:opacity-80 transition-opacity">
             <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 mb-3">
                 <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
             </div>
             <span className="text-white text-lg font-medium tracking-tight">Penvox</span>
-        </div>
+        </Link>
 
         <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
           <div className="bg-[#18181b]/70 backdrop-blur-2xl rounded-[23px] p-8">
@@ -136,13 +137,13 @@ export default function ForgotPassword() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
-                    <button 
-                      type="submit" 
-                      disabled={isLoading || !email}
-                      className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
+                    <LoadingButton 
+                      isLoading={isLoading} 
+                      disabled={!email}
+                      className="mt-2"
                     >
-                      {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Send Code'}
-                    </button>
+                      Send Code
+                    </LoadingButton>
                   </form>
                 )}
 
@@ -157,13 +158,13 @@ export default function ForgotPassword() {
                       value={code}
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                     />
-                    <button 
-                      type="submit" 
-                      disabled={isLoading || code.length !== 6}
-                      className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
+                    <LoadingButton 
+                      isLoading={isLoading} 
+                      disabled={code.length !== 6}
+                      className="mt-2"
                     >
-                      {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Verify Code'}
-                    </button>
+                      Verify Code
+                    </LoadingButton>
                     <div className="text-center mt-2">
                         <button 
                           type="button"
@@ -194,13 +195,13 @@ export default function ForgotPassword() {
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                     />
-                    <button 
-                      type="submit" 
-                      disabled={isLoading || !password || !confirmPassword}
-                      className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
+                    <LoadingButton 
+                      isLoading={isLoading} 
+                      disabled={!password || !confirmPassword}
+                      className="mt-2"
                     >
-                      {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Update Password and Sign In'}
-                    </button>
+                      Update Password and Sign In
+                    </LoadingButton>
                   </form>
                 )}
 

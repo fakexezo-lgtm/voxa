@@ -174,13 +174,15 @@ export default async function handler(req, res) {
   }
 
   // 3. Check rate limit
-  const rateCheck = await checkRateLimit(auth.userId, auth.email);
+  const mode = input.url ? 'youtube' : 'idea';
+  const rateCheck = await checkRateLimit(auth.userId, auth.email, mode, auth.fullName);
+  
   if (!rateCheck.allowed) {
-    return res.status(429).json({
-      error: 'Daily limit reached. Please upgrade to Pro for unlimited access.',
-      upgrade_required: true,
-      limit: rateCheck.limit,
-      used: rateCheck.used,
+    return res.status(403).json({
+      error: rateCheck.error || 'LIMIT_REACHED',
+      message: rateCheck.message,
+      upgrade_required: rateCheck.error === 'PRO_FEATURE' || rateCheck.error === 'DAILY_POST_LIMIT',
+      usage: rateCheck.usage
     });
   }
 
@@ -230,15 +232,19 @@ export default async function handler(req, res) {
     }
 
     // 7. Increment usage
-    const newCount = await incrementUsage(auth.userId);
+    await incrementUsage(auth.userId, mode);
 
     // 8. Return response
     return res.status(200).json({
       post,
       source,
       model: source === 'ai' ? 'llama-3.1-8b-instant' : 'template-engine',
-      used: newCount,
-      remaining: rateCheck.isFree ? Math.max(0, 5 - newCount) : 'unlimited',
+      usage: {
+        daily: (rateCheck.usage?.daily || 0) + 1,
+        daily_limit: rateCheck.usage?.daily_limit,
+        youtube_daily: mode === 'youtube' ? (rateCheck.usage?.youtube_daily || 0) + 1 : rateCheck.usage?.youtube_daily,
+        youtube_daily_limit: rateCheck.usage?.youtube_daily_limit
+      },
       ...(transcriptText ? { transcript: transcriptText } : {}),
     });
 

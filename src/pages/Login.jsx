@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
+import LoadingButton from '../components/ui/LoadingButton';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -43,12 +44,12 @@ export default function Login() {
       <BackgroundEffects />
       
       <div className="relative z-20 w-full max-w-[400px] px-4">
-        <div className="flex flex-col items-center mb-8">
+        <Link to="/" className="flex flex-col items-center mb-8 hover:opacity-80 transition-opacity">
             <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 mb-3">
                 <img src="/logo.png" alt="Penvox" className="w-full h-full object-cover" />
             </div>
             <span className="text-white text-lg font-medium tracking-tight">Penvox</span>
-        </div>
+        </Link>
 
         <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
           <div className="bg-[#18181b]/70 backdrop-blur-2xl rounded-[23px] p-8">
@@ -84,13 +85,13 @@ export default function Login() {
                   </div>
               </div>
 
-              <button 
-                type="submit" 
-                disabled={isLoading || !formData.email || !formData.password}
-                className="w-full bg-white text-black rounded-full py-3 text-sm font-medium hover:bg-white/90 transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-50"
+              <LoadingButton 
+                isLoading={isLoading} 
+                disabled={!formData.email || !formData.password}
+                className="mt-2"
               >
-                {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Log In'}
-              </button>
+                Log In
+              </LoadingButton>
             </form>
 
             <div className="flex items-center gap-4 my-6">
