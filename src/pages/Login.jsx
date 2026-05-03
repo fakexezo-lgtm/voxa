@@ -8,6 +8,7 @@ export default function Login() {
   const navigate = useNavigate();
   const { login, loginWithGoogle, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -72,14 +73,23 @@ export default function Login() {
               />
               
               <div>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Password"
-                    className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
-                    value={formData.password}
-                    onChange={(e) => setFormData({...formData, password: e.target.value})}
-                  />
+                  <div className="relative group/pass">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        placeholder="Password"
+                        className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                        value={formData.password}
+                        onChange={(e) => setFormData({...formData, password: e.target.value})}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-0 bottom-0 flex items-center text-[#888888] hover:text-white transition-colors"
+                      >
+                        <iconify-icon icon={showPassword ? "solar:eye-bold" : "solar:eye-closed-bold"} width="20"></iconify-icon>
+                      </button>
+                  </div>
                   <div className="flex justify-end mt-2">
                       <Link to="/forgot-password" className="text-[#3B82F6] text-xs hover:underline">Forgot password?</Link>
                   </div>

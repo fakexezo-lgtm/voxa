@@ -28,9 +28,8 @@ export default function ForgotPassword() {
     
     try {
       // Supabase resetPasswordForEmail doesn't throw if email doesn't exist (security)
-      // So we trigger it and show a clear success state.
       await resetPassword(email);
-      setStep(4); // Show "Check your email" step
+      setStep(4); // Show "Check your email" success state
     } catch (err) {
       setError(err.message || "Failed to send reset link.");
     } finally {
@@ -98,25 +97,27 @@ export default function ForgotPassword() {
             
             {step === 4 ? (
               <div className="text-center py-6">
-                <iconify-icon icon="solar:check-circle-bold" width="48" className="text-[#3B82F6] mb-4"></iconify-icon>
-                <h2 className="text-white text-xl font-medium mb-2">Password updated successfully</h2>
-                <p className="text-sm text-[#888888] mb-6 leading-relaxed">
-                  Your new password is now active. <br/>
-                  You are all set to continue securely.
+                <div className="w-16 h-16 bg-[#3B82F6]/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-[#3B82F6]/20">
+                    <iconify-icon icon="solar:letter-opened-bold-duotone" width="32" className="text-[#3B82F6]"></iconify-icon>
+                </div>
+                <h2 className="text-white text-xl font-medium mb-3">Check your email</h2>
+                <p className="text-sm text-[#888888] mb-8 leading-relaxed">
+                  We've sent a password reset confirmation link to <br/>
+                  <span className="text-white font-medium">{email}</span>. <br/>
+                  Please click the link in the email to reset your password.
                 </p>
-                <Link to="/login" className="bg-white text-black px-6 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors inline-block">
+                <Link to="/login" className="bg-white text-black px-8 py-2.5 rounded-full text-sm font-medium hover:bg-white/90 transition-colors inline-block">
                   Back to Sign In
                 </Link>
               </div>
             ) : (
               <>
                 <h2 className="text-xl text-white font-medium mb-2 text-center">
-                  {step === 1 ? 'Forgot Password' : step === 2 ? 'Enter verification code' : 'Create New Password'}
+                  {step === 1 ? 'Forgot Password' : 'Create New Password'}
                 </h2>
                 <div className="text-center mb-6">
-                    <p className="text-xs text-[#888888]">
-                        {step === 1 && "Enter your email and we'll send you a 6-digit code to reset your password."}
-                        {step === 2 && "We've sent a 6-digit code to your email. Enter it below to continue."}
+                    <p className="text-xs text-[#888888] px-4">
+                        {step === 1 && "Enter your email, we will send you a password reset confirmation link."}
                         {step === 3 && "Set a secure password for your account"}
                     </p>
                 </div>
@@ -142,7 +143,7 @@ export default function ForgotPassword() {
                       disabled={!email}
                       className="mt-2"
                     >
-                      Send Code
+                      Send Reset Link
                     </LoadingButton>
                   </form>
                 )}

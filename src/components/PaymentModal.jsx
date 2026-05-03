@@ -2,6 +2,25 @@ import React, { useState } from 'react';
 import { supabase } from '../utils/supabase';
 import { useAuth } from '../context/AuthContext';
 
+const CopyButton = ({ text }) => {
+    const [copied, setCopied] = useState(false);
+    return (
+        <button 
+            type="button"
+            onClick={(e) => {
+                e.preventDefault();
+                navigator.clipboard.writeText(text);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+            }}
+            className="ml-3 shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-all border border-white/5"
+            title="Copy to clipboard"
+        >
+            <iconify-icon icon={copied ? "solar:check-circle-bold" : "solar:copy-linear"} width="16"></iconify-icon>
+        </button>
+    );
+};
+
 export default function PaymentModal({ onClose }) {
     const { user } = useAuth();
     const [method, setMethod] = useState('nayapay');
@@ -139,9 +158,19 @@ export default function PaymentModal({ onClose }) {
                                 <button
                                     key={m}
                                     onClick={() => setMethod(m)}
-                                    className={`flex-1 py-2.5 rounded-xl font-bold text-[10px] uppercase tracking-widest transition-all ${method === m ? 'bg-white text-black shadow-2xl' : 'text-gray-500 hover:text-gray-300'}`}
+                                    className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl font-bold text-[10px] uppercase tracking-widest transition-all ${method === m ? 'bg-[#3B82F6] text-white shadow-2xl shadow-blue-500/20' : 'text-gray-500 hover:text-gray-300'}`}
                                 >
-                                    {m === 'nayapay' ? 'NayaPay' : 'Meezan Bank'}
+                                    {m === 'nayapay' ? (
+                                        <>
+                                            <img src="/nayapay.png" alt="NayaPay" className="h-4 w-auto object-contain" />
+                                            <span>NayaPay</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <img src="/meezan bank.webp" alt="Meezan Bank" className="h-4 w-auto object-contain rounded-[2px]" />
+                                            <span>Meezan Bank</span>
+                                        </>
+                                    )}
                                 </button>
                             ))}
                         </div>
@@ -150,14 +179,31 @@ export default function PaymentModal({ onClose }) {
                             {method === 'nayapay' ? (
                                 <div className="animate-in fade-in duration-500 relative">
                                     <div className="text-[9px] uppercase tracking-widest text-gray-600 font-bold mb-3">NayaPay Identifier</div>
-                                    <div className="text-3xl font-mono text-white mb-4 tracking-tighter">0316 246811</div>
+                                    <div className="flex items-center mb-5">
+                                        <div className="text-xl sm:text-2xl font-mono text-white tracking-tighter whitespace-nowrap">+92 316 6246811</div>
+                                        <CopyButton text="+923166246811" />
+                                    </div>
                                     <div className="text-[10px] text-gray-600 font-bold uppercase tracking-widest">Name: <span className="text-white">SYED ALI HAMZA SHAH BUKHARI</span></div>
                                 </div>
                             ) : (
                                 <div className="animate-in fade-in duration-500 relative">
                                     <div className="text-[9px] uppercase tracking-widest text-gray-600 font-bold mb-3">Meezan Bank Assets</div>
-                                    <div className="text-lg font-mono text-white mb-1 tracking-tight">Acc: 02360111368063</div>
-                                    <div className="text-[10px] font-mono text-gray-400 mb-4 break-all tracking-tighter">IBAN: PK90MEZN0002360111368063</div>
+                                    <div className="flex flex-col gap-4 mb-5">
+                                        <div>
+                                            <div className="text-[9px] uppercase tracking-widest text-gray-500 font-bold mb-1">Account Number</div>
+                                            <div className="flex items-center">
+                                                <div className="text-base sm:text-lg font-mono text-white tracking-tight whitespace-nowrap">02360111368063</div>
+                                                <CopyButton text="02360111368063" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[9px] uppercase tracking-widest text-gray-500 font-bold mb-1">IBAN</div>
+                                            <div className="flex items-center">
+                                                <div className="text-[13px] sm:text-sm font-mono text-white tracking-tight whitespace-nowrap leading-tight">PK90MEZN0002360111368063</div>
+                                                <CopyButton text="PK90MEZN0002360111368063" />
+                                            </div>
+                                        </div>
+                                    </div>
                                     <div className="text-[10px] text-gray-600 font-bold uppercase tracking-widest">Name: <span className="text-white">SYED ALI HAMZA SHAH BUKHARI</span></div>
                                 </div>
                             )}

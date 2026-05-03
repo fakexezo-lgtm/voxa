@@ -12,12 +12,36 @@ export function extractVideoId(url) {
 }
 
 /**
- * Fetch transcript from YouTube. Tries without language first, then English fallback.
+ * Fetch transcript from YouTube. Tries Supadata first, then youtube-transcript, then English fallback.
  * FALLBACK: If captions fail, tries to fetch the video title.
  * Returns { text, language, error, isFallback }
  */
 export async function fetchTranscript(videoId) {
-  // Attempt 1: Fetch without forcing any language
+  const supadataKey = process.env.SUPADATA_API_KEY;
+
+  // Attempt 1: Supadata API
+  if (supadataKey) {
+    try {
+      console.log(`[Penvox Transcript] Fetching from Supadata for: ${videoId}`);
+      const response = await fetch(`https://api.supadata.ai/v1/youtube/transcript?videoId=${videoId}`, {
+          headers: { 'x-api-key': supadataKey }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const text = data.content?.map((x) => x.text).join(' ');
+        if (text) {
+          return { text, language: 'auto', error: null, isFallback: false };
+        }
+      } else {
+        console.warn('[Penvox Transcript] Supadata API failed:', response.status);
+      }
+    } catch (err) {
+      console.error('[Penvox Transcript] Supadata API threw an error:', err.message);
+    }
+  }
+
+  // Attempt 2: Fetch without forcing any language
   try {
     const data = await YoutubeTranscript.fetchTranscript(videoId);
     if (data && data.length > 0) {
@@ -28,7 +52,7 @@ export async function fetchTranscript(videoId) {
     console.warn('[Penvox Transcript] Auto-lang attempt failed:', err.message);
   }
 
-  // Attempt 2: Force English
+  // Attempt 3: Force English
   try {
     const data = await YoutubeTranscript.fetchTranscript(videoId, { lang: 'en' });
     if (data && data.length > 0) {
@@ -39,7 +63,7 @@ export async function fetchTranscript(videoId) {
     console.warn('[Penvox Transcript] English attempt failed:', err.message);
   }
 
-  // Attempt 3: Metadata Fallback (Get Title)
+  // Attempt 4: Metadata Fallback (Get Title)
   try {
     console.log('[Penvox Transcript] Attempting metadata fallback for:', videoId);
     const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {

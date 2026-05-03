@@ -9,6 +9,8 @@ export default function Signup() {
   const navigate = useNavigate();
   const { signup, loginWithGoogle, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '' });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState('');
@@ -133,15 +135,22 @@ export default function Signup() {
                     onChange={(e) => setFormData({...formData, email: e.target.value})}
                   />
                   
-                  <div className="relative">
+                  <div className="relative group/pass">
                       <input
-                        type="password"
+                        type={showPassword ? "text" : "password"}
                         required
                         placeholder="Password (min 8 chars)"
-                        className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                        className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
                         value={formData.password}
                         onChange={(e) => setFormData({...formData, password: e.target.value})}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-0 bottom-0 flex items-center text-[#888888] hover:text-white transition-colors"
+                      >
+                        <iconify-icon icon={showPassword ? "solar:eye-bold" : "solar:eye-closed-bold"} width="18"></iconify-icon>
+                      </button>
                       {formData.password && (
                         <div className="absolute bottom-[-8px] left-2 right-2 flex gap-1">
                             <div className={`h-1 flex-1 rounded-full ${strength >= 1 ? 'bg-red-500' : 'bg-white/5'}`}></div>
@@ -151,15 +160,22 @@ export default function Signup() {
                       )}
                   </div>
 
-                  <div className="relative">
+                  <div className="relative group/pass">
                       <input
-                        type="password"
+                        type={showConfirmPassword ? "text" : "password"}
                         required
                         placeholder="Confirm Password"
-                        className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                        className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
                         value={formData.confirmPassword}
                         onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className={`absolute ${formData.confirmPassword && formData.confirmPassword === formData.password ? 'right-10' : 'right-3'} top-0 bottom-0 flex items-center text-[#888888] hover:text-white transition-colors`}
+                      >
+                        <iconify-icon icon={showConfirmPassword ? "solar:eye-bold" : "solar:eye-closed-bold"} width="18"></iconify-icon>
+                      </button>
                       {formData.confirmPassword && formData.confirmPassword === formData.password && (
                           <iconify-icon icon="solar:check-circle-linear" className="absolute right-3 top-3.5 text-[#3B82F6]" width="18"></iconify-icon>
                       )}
@@ -187,6 +203,13 @@ export default function Signup() {
                     <iconify-icon icon="logos:google-icon"></iconify-icon>
                     Continue with Google
                 </button>
+
+                <div className="mt-8 text-center px-4">
+                    <p className="text-[#888888] text-[10px] leading-relaxed uppercase tracking-wider opacity-60">
+                      By signing up, you agree to our <br/>
+                      <Link to="/terms" className="text-white hover:underline transition-colors">Terms of Service</Link> & <Link to="/privacy" className="text-white hover:underline transition-colors">Privacy Policy</Link>
+                    </p>
+                </div>
 
                 <div className="mt-6 text-center">
                     <Link to="/login" className="text-[#888888] text-xs hover:text-white transition-colors">

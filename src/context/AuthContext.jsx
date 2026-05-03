@@ -79,12 +79,21 @@ export const AuthProvider = ({ children }) => {
         if (!profileData.role) profileData.role = 'free';
         if (typeof profileData.daily_count !== 'number') profileData.daily_count = 0;
 
-        // NEW: Check if it's a new day and reset count visually if so (UTC consistent)
-        const todayUTC = new Date().toISOString().split('T')[0];
+        // NEW: Check if it's a new day or month and reset count visually if so (UTC consistent)
+        const now = new Date();
+        const todayUTC = now.toISOString().split('T')[0];
+        const thisMonth = now.toISOString().substring(0, 7);
         const lastUTC = profileData.last_request_time ? new Date(profileData.last_request_time).toISOString().split('T')[0] : null;
+        const lastMonth = profileData.last_month || '';
         
         if (lastUTC && lastUTC !== todayUTC) {
           profileData.daily_count = 0;
+          profileData.youtube_daily_count = 0;
+        }
+        
+        if (lastMonth && lastMonth !== thisMonth) {
+          profileData.monthly_count = 0;
+          profileData.youtube_monthly_count = 0;
         }
       }
 
@@ -191,7 +200,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const resetPassword = async (email) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
     if (error) throw error;
   };
 

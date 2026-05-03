@@ -250,8 +250,8 @@ export default function LandingPage() {
                                     </div>
                                 </div>
 
-                                <h1 className="hero-title text-5xl sm:text-7xl lg:text-8xl font-bold tracking-[-0.04em] leading-[1.1] mb-8 max-w-5xl text-white relative z-20 py-10">
-                                    Turn ideas into <br /> <Cover className="text-blue-500">high-performing posts.</Cover>
+                                <h1 className="hero-title text-3xl sm:text-6xl md:text-7xl lg:text-8xl font-bold tracking-[-0.04em] leading-[1.3] sm:leading-[1.1] mb-8 max-w-5xl text-white relative z-20 py-4 sm:py-10 px-2 sm:px-0">
+                                    Turn ideas into <br className="hidden sm:block" /> <Cover className="text-blue-500 py-1 sm:py-0 leading-tight whitespace-nowrap">high&#8209;performing&nbsp;posts.</Cover>
                                 </h1>
 
                                 <p className="hero-sub text-lg sm:text-xl text-white max-w-2xl mb-12 font-light leading-relaxed">
@@ -828,7 +828,18 @@ export default function LandingPage() {
                                 </div>
                             </div>
                             <div className="border-t border-white/5 py-8 text-center bg-white/[0.01]">
-                                <span className="text-[10px] text-white/80 uppercase tracking-[0.3em] font-medium">Penvox &middot; &copy; 2026 &middot; All rights reserved</span>
+                                <div className="flex justify-center gap-6 mb-4 text-[10px] uppercase tracking-widest font-medium text-white/40 md:hidden">
+                                    <Link to="/privacy" className="hover:text-white transition-colors">Privacy</Link>
+                                    <Link to="/terms" className="hover:text-white transition-colors">Terms</Link>
+                                </div>
+                                <div className="flex flex-col md:flex-row items-center justify-center gap-4">
+                                    <span className="text-[10px] text-white/80 uppercase tracking-[0.3em] font-medium">Penvox &middot; &copy; 2026 &middot; All rights reserved</span>
+                                    <div className="hidden md:flex items-center gap-4 text-[10px] uppercase tracking-[0.3em] font-medium text-white/40">
+                                        <span className="text-white/10">|</span>
+                                        <Link to="/privacy" className="hover:text-white transition-colors">Privacy</Link>
+                                        <Link to="/terms" className="hover:text-white transition-colors">Terms</Link>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                         <HatchPattern side="right" />

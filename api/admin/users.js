@@ -30,8 +30,33 @@ export default async function handler(req, res) {
 
         const { data: { user: authUser } } = await supabaseAdmin.auth.admin.getUserById(id);
         
+        const now = new Date();
+        const todayUTC = now.toISOString().split('T')[0];
+        const thisMonth = now.toISOString().substring(0, 7);
+
+        const lastUTC = user.last_request_time ? new Date(user.last_request_time).toISOString().split('T')[0] : null;
+        const lastMonth = user.last_month || '';
+
+        const effectiveCounts = {
+          daily_count: user.daily_count || 0,
+          monthly_count: user.monthly_count || 0,
+          youtube_daily_count: user.youtube_daily_count || 0,
+          youtube_monthly_count: user.youtube_monthly_count || 0
+        };
+
+        if (lastUTC && lastUTC !== todayUTC) {
+          effectiveCounts.daily_count = 0;
+          effectiveCounts.youtube_daily_count = 0;
+        }
+
+        if (lastMonth && lastMonth !== thisMonth) {
+          effectiveCounts.monthly_count = 0;
+          effectiveCounts.youtube_monthly_count = 0;
+        }
+
         const mergedUser = {
           ...user,
+          ...effectiveCounts,
           email: user.email || authUser?.email || null,
           full_name: user.full_name || authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || null
         };
@@ -71,10 +96,36 @@ export default async function handler(req, res) {
         // Fetch auth users to get emails/names for users who haven't synced yet
         const { data: { users: authUsers } } = await supabaseAdmin.auth.admin.listUsers();
         
+        const now = new Date();
+        const todayUTC = now.toISOString().split('T')[0];
+        const thisMonth = now.toISOString().substring(0, 7);
+
         const mergedUsers = profiles.map(profile => {
           const authUser = authUsers.find(u => u.id === profile.id);
+          
+          const lastUTC = profile.last_request_time ? new Date(profile.last_request_time).toISOString().split('T')[0] : null;
+          const lastMonth = profile.last_month || '';
+
+          const effectiveCounts = {
+            daily_count: profile.daily_count || 0,
+            monthly_count: profile.monthly_count || 0,
+            youtube_daily_count: profile.youtube_daily_count || 0,
+            youtube_monthly_count: profile.youtube_monthly_count || 0
+          };
+
+          if (lastUTC && lastUTC !== todayUTC) {
+            effectiveCounts.daily_count = 0;
+            effectiveCounts.youtube_daily_count = 0;
+          }
+
+          if (lastMonth && lastMonth !== thisMonth) {
+            effectiveCounts.monthly_count = 0;
+            effectiveCounts.youtube_monthly_count = 0;
+          }
+
           return {
             ...profile,
+            ...effectiveCounts,
             email: profile.email || authUser?.email || null,
             full_name: profile.full_name || authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || null
           };

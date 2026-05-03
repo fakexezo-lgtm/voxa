@@ -1,160 +1,137 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import gsap from 'gsap';
 import BackgroundEffects from '../components/BackgroundEffects';
-
-const NICHES = ['SaaS', 'Design', 'Marketing', 'Startups', 'AI/Tech', 'Finance', 'Fitness', 'Personal Development', 'Writing', 'Web Dev', 'Creator Economy', 'Leadership'];
+import { supabase } from '../utils/supabase';
+import { useAuth } from '../context/AuthContext';
 
 export default function Onboarding() {
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({ identity: '', niche: '', customNiche: '', audience: '' });
+  const { user, profile, refetchProfile } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const containerRef = useRef(null);
+  const contentRef = useRef(null);
 
-  const handleFinish = () => {
-      setIsLoading(true);
-      setTimeout(() => {
-          setIsLoading(false);
-          navigate('/app/generate');
-      }, 1500);
+  useEffect(() => {
+    const ctx = gsap.context(() => {
+      gsap.from('.welcome-item', {
+        y: 30,
+        opacity: 0,
+        duration: 0.8,
+        stagger: 0.2,
+        ease: 'power3.out'
+      });
+      
+      gsap.to('.glow-effect', {
+        opacity: 0.6,
+        duration: 2,
+        repeat: -1,
+        yoyo: true,
+        ease: 'sine.inOut'
+      });
+    }, containerRef);
+    
+    return () => ctx.revert();
+  }, []);
+
+  const handleFinish = async () => {
+    if (!user) return;
+    setIsLoading(true);
+    setError(null);
+    
+    try {
+      const { error: updateError } = await supabase
+        .from('user_profiles')
+        .update({
+          onboarding_completed: true
+        })
+        .eq('id', user.id);
+
+      if (updateError) throw updateError;
+
+      // Update local profile state
+      await refetchProfile();
+      
+      // Add a nice exit animation before navigating
+      gsap.to(contentRef.current, {
+        opacity: 0,
+        scale: 0.95,
+        duration: 0.5,
+        onComplete: () => navigate('/app/generate')
+      });
+    } catch (err) {
+      console.error('[Onboarding] Error saving data:', err);
+      setError('Something went wrong. Please try again.');
+      setIsLoading(false);
+    }
   };
 
-  const isStepValid = () => {
-      if (step === 1) return formData.identity.length >= 10;
-      if (step === 2) return formData.niche !== '' || formData.customNiche.length > 2;
-      if (step === 3) return formData.audience.length >= 5;
-      return false;
-  };
+  const displayName = profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || "there";
 
   return (
-    <div className="bg-[#030303] text-[#888888] font-sans antialiased min-h-screen flex flex-col items-center justify-center relative overflow-hidden">
+    <div ref={containerRef} className="bg-[#030303] text-[#888888] font-sans antialiased min-h-screen flex flex-col items-center justify-center relative overflow-hidden">
       <BackgroundEffects />
       
-      <div className="relative z-20 w-full max-w-[500px] px-4">
-        {/* Progress Bar */}
-        <div className="w-full flex justify-center mb-8">
-            <div className="flex gap-2">
-                {[1, 2, 3].map(i => (
-                    <div key={i} className={`h-1.5 w-12 rounded-full transition-colors duration-300 ${i <= step ? 'bg-[#3B82F6]' : 'bg-white/10'}`}></div>
-                ))}
+      {/* Background Glow */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-blue-600/10 blur-[120px] rounded-full glow-effect opacity-30 pointer-events-none"></div>
+
+      <div ref={contentRef} className="relative z-20 w-full max-w-[540px] px-6 text-center">
+        <div className="welcome-item mb-8 flex justify-center">
+          <div className="w-20 h-20 rounded-3xl overflow-hidden p-1 bg-gradient-to-br from-white/20 to-transparent">
+            <div className="w-full h-full bg-[#030303] rounded-[20px] flex items-center justify-center">
+              <img src="/logo.png" alt="Penvox" className="w-12 h-12 object-contain" />
             </div>
+          </div>
         </div>
 
-        <div className="rounded-3xl p-[1px] bg-gradient-to-br from-white/10 via-white/5 to-transparent">
-          <div className="bg-[#18181b]/70 backdrop-blur-2xl rounded-[23px] p-8 sm:p-10 min-h-[380px] flex flex-col">
-              
-              {/* Step 1 */}
-              {step === 1 && (
-                  <div className="flex-1 flex flex-col">
-                      <h2 className="text-2xl text-white font-medium mb-2">Tell us about yourself</h2>
-                      <p className="text-sm text-[#888888] mb-8">This helps us write posts that sound like you.</p>
-                      
-                      <div className="flex-1">
-                          <label className="block text-[#888888] text-xs mb-2">Describe yourself in a few sentences</label>
-                          <textarea 
-                              className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors min-h-[120px] resize-none"
-                              placeholder="I'm a product designer who builds SaaS tools and shares insights about design, systems thinking, and startup life."
-                              value={formData.identity}
-                              onChange={(e) => setFormData({...formData, identity: e.target.value})}
-                          ></textarea>
-                          <div className="text-right mt-2 text-[#888888] text-[10px]">50–200 chars works best</div>
-                      </div>
+        <h1 className="welcome-item text-4xl sm:text-5xl font-medium text-white tracking-tight mb-4 leading-tight">
+          Welcome to <span className="text-[#3B82F6]">Penvox</span>
+        </h1>
+        
+        <p className="welcome-item text-lg text-[#888888] mb-12 max-w-[400px] mx-auto leading-relaxed">
+          Hey {displayName}, ready to turn your ideas into high-quality posts in seconds?
+        </p>
 
-                      <div className="flex justify-end mt-8">
-                          <button 
-                              onClick={() => setStep(2)}
-                              disabled={!isStepValid()}
-                              className="bg-white text-black rounded-full px-6 py-2.5 text-sm font-medium hover:bg-white/90 transition-colors disabled:opacity-50"
-                          >
-                              Next &rarr;
-                          </button>
-                      </div>
-                  </div>
+        {error && (
+          <div className="welcome-item mb-6 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
+            {error}
+          </div>
+        )}
+
+        <div className="welcome-item flex flex-col items-center gap-6">
+          <button 
+            onClick={handleFinish}
+            disabled={isLoading}
+            className="group relative px-10 py-4 bg-white text-black rounded-full font-medium text-lg hover:bg-white/90 transition-all active:scale-95 disabled:opacity-50 overflow-hidden shadow-[0_0_20px_rgba(255,255,255,0.1)]"
+          >
+            <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-purple-400/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+            <span className="relative flex items-center gap-2">
+              {isLoading ? (
+                <>
+                  <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon>
+                  Setting up...
+                </>
+              ) : (
+                <>
+                  Start Generating
+                  <iconify-icon icon="solar:arrow-right-linear" className="group-hover:translate-x-1 transition-transform"></iconify-icon>
+                </>
               )}
-
-              {/* Step 2 */}
-              {step === 2 && (
-                  <div className="flex-1 flex flex-col">
-                      <h2 className="text-2xl text-white font-medium mb-2">What's your niche?</h2>
-                      <p className="text-sm text-[#888888] mb-8">Your content's primary topic or industry.</p>
-                      
-                      <div className="flex-1">
-                          <div className="flex flex-wrap gap-2 mb-6">
-                              {NICHES.map(niche => (
-                                  <button
-                                      key={niche}
-                                      onClick={() => setFormData({...formData, niche: niche, customNiche: ''})}
-                                      className={`rounded-full px-4 py-2 text-xs transition-colors border ${formData.niche === niche ? 'bg-[#3B82F6]/10 border-[#3B82F6]/30 text-white' : 'border-white/10 text-[#888888] hover:border-white/20 hover:text-white'}`}
-                                  >
-                                      {niche}
-                                  </button>
-                              ))}
-                          </div>
-
-                          <input 
-                              type="text"
-                              className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
-                              placeholder="Or type your own niche…"
-                              value={formData.customNiche}
-                              onChange={(e) => setFormData({...formData, customNiche: e.target.value, niche: ''})}
-                          />
-                      </div>
-
-                      <div className="flex justify-between mt-8">
-                          <button 
-                              onClick={() => setStep(1)}
-                              className="text-[#888888] text-sm hover:text-white transition-colors"
-                          >
-                              &larr; Back
-                          </button>
-                          <button 
-                              onClick={() => setStep(3)}
-                              disabled={!isStepValid()}
-                              className="bg-white text-black rounded-full px-6 py-2.5 text-sm font-medium hover:bg-white/90 transition-colors disabled:opacity-50"
-                          >
-                              Next &rarr;
-                          </button>
-                      </div>
-                  </div>
-              )}
-
-              {/* Step 3 */}
-              {step === 3 && (
-                  <div className="flex-1 flex flex-col">
-                      <h2 className="text-2xl text-white font-medium mb-2">Who do you write for?</h2>
-                      <p className="text-sm text-[#888888] mb-8">Describe the people who follow you or who you want to reach.</p>
-                      
-                      <div className="flex-1">
-                          <input 
-                              type="text"
-                              className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors mb-2"
-                              placeholder="Early-stage founders, product managers..."
-                              value={formData.audience}
-                              onChange={(e) => setFormData({...formData, audience: e.target.value})}
-                          />
-                          <p className="text-[#888888] text-xs">Be specific — this directly affects post tone and vocabulary.</p>
-                      </div>
-
-                      <div className="flex justify-between mt-8">
-                          <button 
-                              onClick={() => setStep(2)}
-                              className="text-[#888888] text-sm hover:text-white transition-colors"
-                          >
-                              &larr; Back
-                          </button>
-                          <button 
-                              onClick={handleFinish}
-                              disabled={!isStepValid() || isLoading}
-                              className="bg-white text-black rounded-full px-6 py-2.5 text-sm font-medium hover:bg-white/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-                          >
-                              {isLoading ? <iconify-icon icon="solar:spinner-linear" className="animate-spin"></iconify-icon> : 'Finish Setup'}
-                          </button>
-                      </div>
-                  </div>
-              )}
-
+            </span>
+          </button>
+          
+          <div className="flex items-center gap-4 text-[10px] uppercase tracking-[0.2em] font-bold text-white/20">
+            <span className="h-px w-8 bg-white/10"></span>
+            AI Powered Creativity
+            <span className="h-px w-8 bg-white/10"></span>
           </div>
         </div>
       </div>
+
+      {/* Decorative corners */}
+      <div className="fixed top-0 left-0 w-32 h-32 border-t border-l border-white/5 m-8 rounded-tl-3xl pointer-events-none"></div>
+      <div className="fixed bottom-0 right-0 w-32 h-32 border-b border-r border-white/5 m-8 rounded-br-3xl pointer-events-none"></div>
     </div>
   );
 }

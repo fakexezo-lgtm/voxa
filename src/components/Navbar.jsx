@@ -17,11 +17,11 @@ const Logo = () => (
   </div>
 );
 
+// Center navigation links
 export const navigationData = [
   { title: "How it works", href: "#how-it-works" },
   { title: "Features", href: "#features" },
   { title: "Pricing", href: "#pricing" },
-  { title: "Login", href: "/login" },
 ];
 
 const CollaborateButton = ({ className, isAuthenticated }) => (
@@ -33,7 +33,7 @@ const CollaborateButton = ({ className, isAuthenticated }) => (
     )}
   >
     <span className="relative z-10 transition-all duration-500">
-      {isAuthenticated ? "Go to App" : "Get early access"}
+      {isAuthenticated ? "Get Started" : "Get Early Access"}
     </span>
     <div className="absolute right-1 top-1 w-8 h-8 bg-black text-white rounded-full flex items-center justify-center transition-all duration-500 group-hover:right-[calc(100%-36px)] group-hover:rotate-45">
       <ArrowUpRight size={16} />
@@ -66,66 +66,85 @@ const Navbar = () => {
 
   return (
     <ResizableNavbar>
-      <NavBody>
-        <Link 
-          to="/" 
-          className="flex-shrink-0"
-          onClick={(e) => {
-            if (location.pathname === "/") {
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }
-          }}
-        >
-          <Logo />
-        </Link>
-
-        {/* Desktop Links - Centered */}
-        <div className={cn(
-          "hidden lg:flex items-center gap-1 transition-all duration-500 p-1 rounded-full absolute left-1/2 -translate-x-1/2",
-          isSticky ? "bg-transparent border-none" : "bg-white/5 backdrop-blur-lg border border-white/10"
-        )}>
-          {navigationData
-            .filter(item => !(item.title === "Login" && isAuthenticated))
-            .map((navItem) => (
-            <a
-              key={navItem.title}
-              href={navItem.href}
-              className="px-4 py-2 text-sm font-medium rounded-full text-white hover:bg-white/5 transition whitespace-nowrap"
-            >
-              {navItem.title}
-            </a>
-          ))}
+      <NavBody className="grid grid-cols-[1fr_auto_1fr] items-center w-full px-3 md:px-4 gap-4">
+        {/* Logo - Left */}
+        <div className="flex justify-start">
+          <Link 
+            to="/" 
+            className="flex items-center min-w-0"
+            onClick={(e) => {
+              if (location.pathname === "/") {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+          >
+            <Logo />
+          </Link>
         </div>
 
-        <CollaborateButton isAuthenticated={isAuthenticated} className="hidden lg:flex flex-shrink-0" />
+        {/* Desktop Links - Center */}
+        <div className="hidden xl:flex justify-center">
+          <div className={cn(
+            "flex items-center gap-1 transition-all duration-500 p-1 rounded-full",
+            isSticky ? "bg-transparent border-none" : "bg-white/5 backdrop-blur-lg border border-white/10 shadow-lg"
+          )}>
+            {navigationData.map((navItem) => (
+              <a
+                key={navItem.title}
+                href={navItem.href}
+                className="px-4 py-2 text-sm font-medium rounded-full text-white hover:bg-white/5 transition whitespace-nowrap"
+              >
+                {navItem.title}
+              </a>
+            ))}
+          </div>
+        </div>
 
-        {/* Mobile Nav */}
-        <div className="lg:hidden flex-shrink-0">
-          <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
-            <DropdownMenuTrigger className="rounded-full bg-white/5 border border-white/10 p-2 outline-none flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10">
-              <TextAlignJustify size={20} className="text-white" />
-              <span className="sr-only">Menu</span>
-            </DropdownMenuTrigger>
+        {/* Action Buttons - Right */}
+        <div className="flex justify-end items-center gap-3">
+          <div className="hidden xl:flex items-center gap-3">
+            {!isAuthenticated && (
+              <Link 
+                to="/login"
+                className="px-5 py-2 text-sm font-medium text-white bg-[#3B82F6] hover:bg-[#2563EB] rounded-full transition-all shadow-[0_0_20px_rgba(59,130,246,0.3)] whitespace-nowrap"
+              >
+                Login
+              </Link>
+            )}
+            <CollaborateButton isAuthenticated={isAuthenticated} className="flex-shrink-0" />
+          </div>
 
-            <DropdownMenuContent
-              align="end"
-              className="w-56 mt-2 bg-black/90 border border-white/10 backdrop-blur-xl text-white"
-            >
-              {navigationData
-                .filter(item => !(item.title === "Login" && isAuthenticated))
-                .map((item) => (
-                <DropdownMenuItem key={item.title} className="focus:bg-white/10 focus:text-white">
-                  <a href={item.href} className="w-full cursor-pointer text-sm font-medium">{item.title}</a>
+          {/* Mobile Nav Toggle */}
+          <div className="xl:hidden flex-shrink-0 ml-2">
+            <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+              <DropdownMenuTrigger className="rounded-full bg-white/5 border border-white/10 p-2 outline-none flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10">
+                <TextAlignJustify size={20} className="text-white" />
+                <span className="sr-only">Menu</span>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent
+                align="end"
+                className="w-56 mt-2 bg-black/90 border border-white/10 backdrop-blur-xl text-white"
+              >
+                {navigationData.map((item) => (
+                  <DropdownMenuItem key={item.title} className="focus:bg-white/10 focus:text-white">
+                    <a href={item.href} className="w-full cursor-pointer text-sm font-medium">{item.title}</a>
+                  </DropdownMenuItem>
+                ))}
+                {!isAuthenticated && (
+                  <DropdownMenuItem className="focus:bg-white/10 focus:text-white">
+                    <Link to="/login" className="w-full cursor-pointer text-sm font-medium">Login</Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem className="focus:bg-[#3B82F6] focus:text-white mt-1">
+                  <Link to={isAuthenticated ? "/app/generate" : "/signup"} className="w-full cursor-pointer text-sm font-medium">
+                    {isAuthenticated ? "Get Started" : "Get Early Access"}
+                  </Link>
                 </DropdownMenuItem>
-              ))}
-              <DropdownMenuItem className="focus:bg-[#3B82F6] focus:text-white">
-                <Link to={isAuthenticated ? "/app/generate" : "/signup"} className="w-full cursor-pointer text-sm font-medium">
-                  {isAuthenticated ? "Go to App" : "Get Early Access"}
-                </Link>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </NavBody>
     </ResizableNavbar>

@@ -1,25 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import BackgroundEffects from '../components/BackgroundEffects';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { updatePassword } = useAuth();
+  const { updatePassword, isAuthenticated, isLoading: authLoading } = useAuth();
   
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState('');
 
   // Handle the recovery session
   useEffect(() => {
-    // Supabase automatically sets the session if the hash contains access_token
-    // after clicking the reset link. We just need to check if the user is 
-    // effectively "logged in" via the recovery flow.
-  }, []);
+    // If not loading and not authenticated, redirect to login
+    // We wait for the AuthContext to finish loading the session from the URL hash
+    if (!authLoading && !isAuthenticated) {
+      const timer = setTimeout(() => {
+        if (!isAuthenticated) navigate('/login');
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [isAuthenticated, authLoading, navigate]);
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
@@ -87,22 +94,40 @@ export default function ResetPassword() {
                 )}
                 
                 <form onSubmit={handleUpdatePassword} className="flex flex-col gap-4">
-                  <input
-                    type="password"
-                    required
-                    placeholder="New Password (min 8 chars)"
-                    className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <input
-                    type="password"
-                    required
-                    placeholder="Confirm New Password"
-                    className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
+                  <div className="relative group/pass">
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      placeholder="New Password (min 8 chars)"
+                      className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-0 bottom-0 flex items-center text-[#888888] hover:text-white transition-colors"
+                    >
+                      <iconify-icon icon={showPassword ? "solar:eye-bold" : "solar:eye-closed-bold"} width="20"></iconify-icon>
+                    </button>
+                  </div>
+                  <div className="relative group/pass">
+                    <input
+                      type={showConfirmPassword ? "text" : "password"}
+                      required
+                      placeholder="Confirm New Password"
+                      className="w-full bg-black/20 border border-white/5 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-[#888888] outline-none focus:border-white/20 transition-colors"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-0 bottom-0 flex items-center text-[#888888] hover:text-white transition-colors"
+                    >
+                      <iconify-icon icon={showConfirmPassword ? "solar:eye-bold" : "solar:eye-closed-bold"} width="20"></iconify-icon>
+                    </button>
+                  </div>
                   <button 
                     type="submit" 
                     disabled={isLoading || !password || !confirmPassword}

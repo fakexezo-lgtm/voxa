@@ -32,7 +32,7 @@ export const NavBody = ({ children, className }) => {
         className={cn(
           "w-full flex items-center h-[60px] justify-between gap-4 transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] mx-auto relative",
           isSticky
-            ? "max-w-[750px] bg-white/[0.03] backdrop-blur-xl border border-white/10 shadow-2xl rounded-full px-3"
+            ? "max-w-[950px] bg-white/[0.03] backdrop-blur-xl border border-white/10 shadow-2xl rounded-full px-3"
             : "max-w-full bg-transparent border-transparent px-2",
           className
         )}
