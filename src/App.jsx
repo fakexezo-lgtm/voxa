@@ -11,6 +11,7 @@ import Onboarding from './pages/Onboarding';
 import Privacy from './pages/Privacy';
 import Terms from './pages/Terms';
 
+import Pricing from './pages/Pricing';
 import AdminDashboard from './pages/AdminDashboard';
 import VerificationSuccess from './pages/VerificationSuccess';
 
