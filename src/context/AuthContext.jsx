@@ -40,13 +40,14 @@ export const AuthProvider = ({ children }) => {
   // Start with cached profile so UI is correct immediately on reload
   const [profile, setProfile] = useState(() => getCachedProfile());
 
-  const fetchIdRef = useRef(0);
+  const isFetchingRef = useRef(false);
 
   const fetchProfile = useCallback(async (userId, userEmail) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     const currentFetchId = ++fetchIdRef.current;
 
     try {
-
       const { data, error } = await supabase
         .from('user_profiles')
         .select('*')
@@ -55,21 +56,13 @@ export const AuthProvider = ({ children }) => {
 
       // Discard stale fetch
       if (currentFetchId !== fetchIdRef.current) {
-        console.log('[Penvox Auth] Stale fetch discarded');
         return;
       }
 
-
       let profileData;
-
       if (error || !data) {
         if (error && error.code !== 'PGRST116') {
-          console.error('[Penvox Auth] Profile query error:', error.message, error.code);
-          // If it's an auth error and we have cache, keep using cache
-          if (profile) {
-            console.log('[Penvox Auth] Keeping cached profile due to query error');
-            return;
-          }
+          if (profile) return;
         }
         profileData = { role: 'free', daily_count: 0 };
       } else {
@@ -77,7 +70,6 @@ export const AuthProvider = ({ children }) => {
         if (!profileData.role) profileData.role = 'free';
         if (typeof profileData.daily_count !== 'number') profileData.daily_count = 0;
 
-        // NEW: Check if it's a new day or month and reset count visually if so (UTC consistent)
         const now = new Date();
         const todayUTC = now.toISOString().split('T')[0];
         const thisMonth = now.toISOString().substring(0, 7);
@@ -95,63 +87,31 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
-      // Admin bypass removed. DB trigger handles admin role now.
-
       setProfile(profileData);
       setCachedProfile(profileData);
     } catch (err) {
       console.error('[Penvox Auth] fetchProfile error:', err);
       if (currentFetchId === fetchIdRef.current && !profile) {
-        // Only set default if we have nothing (no cache either)
         setProfile({ role: 'free', daily_count: 0 });
       }
+    } finally {
+      isFetchingRef.current = false;
     }
   }, [profile]);
 
   useEffect(() => {
-    // Safety timeout — never stay stuck on loading forever
     const safetyTimeout = setTimeout(() => {
-      setIsLoading(prev => {
-        if (prev) console.warn('[Penvox Auth] Safety timeout — ending loading state');
-        return false;
-      });
+      setIsLoading(false);
     }, 5000);
 
-    // Task 1 & 8: Wait for session before rendering
-    const initAuth = async () => {
-      try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-
-        if (session?.user) {
-          setIsAuthenticated(true);
-          setUser(session.user);
-          // Wait for profile fetch before ending initial loading state
-          await fetchProfile(session.user.id, session.user.email);
-        } else {
-          setIsAuthenticated(false);
-          setUser(null);
-          setProfile(null);
-          setCachedProfile(null);
-        }
-      } catch (err) {
-        console.error('[Penvox Auth] Init auth error:', err);
-      } finally {
-        setIsLoading(false);
-        clearTimeout(safetyTimeout);
-      }
-    };
-
-    initAuth();
-
-    // Task 6: Add auth listener
+    // Single source of truth for auth state
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log('[Penvox Auth] onAuthStateChange event:', event, 'UserID:', session?.user?.id);
+      console.log('[Penvox Auth] Event:', event);
 
       if (session?.user) {
         setIsAuthenticated(true);
         setUser(session.user);
         
-        // Safety: If cached profile doesn't match session user, clear it to force fresh fetch
         if (profile && profile.id !== session.user.id) {
           setProfile(null);
           setCachedProfile(null);
@@ -162,7 +122,7 @@ export const AuthProvider = ({ children }) => {
 
         await fetchProfile(session.user.id, session.user.email);
         setIsLoading(false);
-      } else if (event === 'SIGNED_OUT') {
+      } else {
         setIsAuthenticated(false);
         setUser(null);
         setProfile(null);
