@@ -6,8 +6,9 @@ const ALLOWED_ORIGINS = [
   'http://localhost:5173',
   'http://localhost:3000',
   'http://localhost:3001',
-  'https://penvox.vercel.app', // Update with actual production domain
-  'https://www.penvox.org'      // Update with actual production domain
+  'https://penvox.vercel.app',
+  'https://www.penvox.org',
+  'https://penvox.org'
 ];
 
 export function applyCors(req, res) {
@@ -16,9 +17,9 @@ export function applyCors(req, res) {
   if (ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   } else {
-    // Default to the main production origin if no origin header matches
+    // Default to a valid production origin if no origin header matches
     // (Strictly avoids wildcard '*')
-    res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGINS[4] || ALLOWED_ORIGINS[3]);
+    res.setHeader('Access-Control-Allow-Origin', origin || ALLOWED_ORIGINS[5] || ALLOWED_ORIGINS[4]);
   }
 
   res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, x-client-info, apikey');
