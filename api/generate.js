@@ -18,6 +18,7 @@ import { z } from 'zod';
 import Groq from 'groq-sdk';
 import { verifyAuth } from './lib/auth.js';
 import { checkRateLimit, incrementUsage } from './lib/rate-limit.js';
+import { applyCors } from './lib/cors.js';
 import { extractVideoId, fetchTranscript, cleanTranscript, summarizeTranscript } from './lib/transcript.js';
 import { generateTemplatePost } from './lib/template-engine/index.js';
 
@@ -150,12 +151,7 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
 // ─────────────────────────────────────────────
 
 export default async function handler(req, res) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, x-client-info, apikey');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (applyCors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   // 1. Verify JWT

@@ -66,7 +66,7 @@ export async function checkRateLimit(userId, userEmail, mode = 'idea', userFullN
   const isFree = effectiveRole === 'free';
   const roleLimits = LIMITS[effectiveRole] || LIMITS.free;
 
-  // 5. Date Logic (Daily & Monthly Resets)
+  // 5. Date Logic (Daily & Monthly Resets for LOCAL VIEW)
   const now = new Date();
   const todayUTC = now.toISOString().split('T')[0];
   const thisMonth = now.toISOString().substring(0, 7);
@@ -74,38 +74,21 @@ export async function checkRateLimit(userId, userEmail, mode = 'idea', userFullN
   const lastUTC = profile.last_request_time ? new Date(profile.last_request_time).toISOString().split('T')[0] : null;
   const lastMonth = profile.last_month || '';
 
-  let updates = {};
   let currentDaily = profile.daily_count || 0;
   let currentMonthly = profile.monthly_count || 0;
   let currentYTDay = profile.youtube_daily_count || 0;
   let currentYTMonth = profile.youtube_monthly_count || 0;
 
-  // Reset Daily
+  // Reset Daily counters in memory for check
   if (lastUTC && lastUTC !== todayUTC) {
     currentDaily = 0;
     currentYTDay = 0;
-    updates.daily_count = 0;
-    updates.youtube_daily_count = 0;
-    updates.last_request_time = now.toISOString();
   }
 
-  // Reset Monthly
+  // Reset Monthly counters in memory for check
   if (lastMonth !== thisMonth) {
     currentMonthly = 0;
     currentYTMonth = 0;
-    updates.monthly_count = 0;
-    updates.youtube_monthly_count = 0;
-    updates.last_month = thisMonth;
-  }
-
-  // Lazy sync email/name
-  if ((!profile.email || !profile.full_name) && userEmail) {
-    if (!profile.email) updates.email = userEmail;
-    if (!profile.full_name && userFullName) updates.full_name = userFullName;
-  }
-
-  if (Object.keys(updates).length > 0) {
-    await supabaseAdmin.from('user_profiles').update(updates).eq('id', userId);
   }
 
   // 6. Global YouTube Usage Check
@@ -179,35 +162,20 @@ export async function checkRateLimit(userId, userEmail, mode = 'idea', userFullN
 
 /**
  * Increment usage counters after success.
+ * Uses atomic RPC to avoid race conditions.
  */
 export async function incrementUsage(userId, mode = 'idea') {
-  // Fetch latest to avoid race conditions (simplified for serverless)
-  const { data: profile } = await supabaseAdmin
-    .from('user_profiles')
-    .select('*')
-    .eq('id', userId)
-    .single();
+  try {
+    const { error } = await supabaseAdmin.rpc('increment_user_usage', {
+      target_user_id: userId,
+      is_youtube: mode === 'youtube'
+    });
 
-  if (!profile) return;
-
-  const isYoutube = mode === 'youtube';
-  const updates = {
-    daily_count: (profile.daily_count || 0) + 1,
-    monthly_count: (profile.monthly_count || 0) + 1,
-    last_request_time: new Date().toISOString()
-  };
-
-  if (isYoutube) {
-    updates.youtube_daily_count = (profile.youtube_daily_count || 0) + 1;
-    updates.youtube_monthly_count = (profile.youtube_monthly_count || 0) + 1;
-    
-    // Increment global usage
-    await supabaseAdmin.rpc('increment_global_youtube');
-    // OR if RPC not available:
-    // await supabaseAdmin.from('system_stats').update({ 
-    //   global_youtube_usage: supabaseAdmin.sql`global_youtube_usage + 1` 
-    // }).eq('id', 'main');
+    if (error) {
+      console.error('[Penvox Usage] Increment failed:', error.message);
+    }
+  } catch (err) {
+    console.error('[Penvox Usage] Unexpected error in increment:', err.message);
   }
-
-  await supabaseAdmin.from('user_profiles').update(updates).eq('id', userId);
 }
+

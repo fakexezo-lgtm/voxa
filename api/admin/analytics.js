@@ -1,13 +1,9 @@
 import { verifyAdmin } from '../lib/auth.js';
 import { supabaseAdmin } from '../lib/supabase-admin.js';
+import { applyCors } from '../lib/cors.js';
 
 export default async function handler(req, res) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (applyCors(req, res)) return;
 
   const auth = await verifyAdmin(req);
   if (!auth.success) {

@@ -46,7 +46,6 @@ export const AuthProvider = ({ children }) => {
     const currentFetchId = ++fetchIdRef.current;
 
     try {
-      console.log('[Penvox Auth] fetchProfile started for:', userId);
 
       const { data, error } = await supabase
         .from('user_profiles')
@@ -60,7 +59,6 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      console.log('[Penvox Auth] DB response — data:', data, 'error:', error);
 
       let profileData;
 
@@ -99,7 +97,6 @@ export const AuthProvider = ({ children }) => {
 
       // Admin bypass removed. DB trigger handles admin role now.
 
-      console.log('[Penvox Auth] Setting profile:', profileData);
       setProfile(profileData);
       setCachedProfile(profileData);
     } catch (err) {

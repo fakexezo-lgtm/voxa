@@ -66,7 +66,7 @@ const Navbar = () => {
 
   return (
     <ResizableNavbar>
-      <NavBody className="grid grid-cols-[1fr_auto_1fr] items-center w-full px-3 md:px-4 gap-4">
+      <NavBody className="grid grid-cols-2 xl:grid-cols-[1fr_auto_1fr] items-center w-full px-4 md:px-6 gap-4">
         {/* Logo - Left */}
         <div className="flex justify-start">
           <Link 
