@@ -33,14 +33,10 @@ export default function LandingPage() {
     const pageRef = useRef(null);
     const location = useLocation();
     const { isAuthenticated } = useAuth();
-    const [showVerification, setShowVerification] = React.useState(false);
+    const [showVerification, setShowVerification] = React.useState(false); // REMOVED
 
     useEffect(() => {
-        if (location.hash && location.hash.includes('type=signup')) {
-            setShowVerification(true);
-            // Clean up hash
-            window.history.replaceState(null, '', window.location.pathname);
-        }
+        // REMOVED: Verification check moved to dedicated page
         // Fluid GSAP Animations with cubic-bezier
         const customEase = "cubic-bezier(0.32, 0.72, 0, 1)";
 
@@ -178,18 +174,7 @@ export default function LandingPage() {
             {/* Floating Nav */}
             <Navbar />
 
-            {showVerification && (
-                <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md bg-[#3B82F6]/10 border border-[#3B82F6]/30 backdrop-blur-xl p-4 rounded-2xl shadow-2xl flex flex-col items-center animate-bounce">
-                    <iconify-icon icon="solar:check-circle-bold" width="32" className="text-[#3B82F6] mb-2"></iconify-icon>
-                    <h3 className="text-white font-medium">Email verified successfully</h3>
-                    <p className="text-sm text-white mb-4">You can now access your account.</p>
-                    {isAuthenticated ? (
-                        <Link to="/app/generate" className="bg-[#3B82F6] text-white px-6 py-2 rounded-full text-sm font-medium hover:bg-[#3B82F6]/90 transition-colors">Go to App</Link>
-                    ) : (
-                        <Link to="/login" className="bg-white text-black px-6 py-2 rounded-full text-sm font-medium hover:bg-white/90 transition-colors">Go to Login</Link>
-                    )}
-                </div>
-            )}
+            {/* REMOVED: showVerification popup */}
 
             <main className="relative z-10 flex flex-col items-center w-full bg-[#000000]" style={{ backgroundColor: '#000000' }}>
                 <div className="w-full max-w-[1400px] relative border-x border-white/20 flex flex-col min-h-screen bg-[#000000]" style={{ backgroundColor: '#000000' }}>

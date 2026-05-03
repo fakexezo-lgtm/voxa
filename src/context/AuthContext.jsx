@@ -121,12 +121,11 @@ export const AuthProvider = ({ children }) => {
     const initAuth = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
-        console.log('[Penvox Auth] Initial session check:', session ? 'Found' : 'None', error || '');
 
         if (session?.user) {
-          console.log('[Penvox Auth] Session user ID:', session.user.id);
           setIsAuthenticated(true);
           setUser(session.user);
+          // Wait for profile fetch before ending initial loading state
           await fetchProfile(session.user.id, session.user.email);
         } else {
           setIsAuthenticated(false);
@@ -145,22 +144,31 @@ export const AuthProvider = ({ children }) => {
     initAuth();
 
     // Task 6: Add auth listener
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log('[Penvox Auth] onAuthStateChange event:', event, 'UserID:', session?.user?.id);
 
       if (session?.user) {
         setIsAuthenticated(true);
         setUser(session.user);
-        // Always fetch fresh profile from DB
-        fetchProfile(session.user.id, session.user.email);
+        
+        // Safety: If cached profile doesn't match session user, clear it to force fresh fetch
+        if (profile && profile.id !== session.user.id) {
+          setProfile(null);
+          setCachedProfile(null);
+          setIsLoading(true);
+        } else if (!profile) {
+          setIsLoading(true);
+        }
+
+        await fetchProfile(session.user.id, session.user.email);
+        setIsLoading(false);
       } else if (event === 'SIGNED_OUT') {
         setIsAuthenticated(false);
         setUser(null);
         setProfile(null);
         setCachedProfile(null);
+        setIsLoading(false);
       }
-
-      setIsLoading(false);
     });
 
     return () => {
@@ -191,7 +199,13 @@ export const AuthProvider = ({ children }) => {
   };
 
   const signup = async (email, password) => {
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({ 
+      email, 
+      password,
+      options: {
+        redirectTo: `${window.location.origin}/verify-success`
+      }
+    });
     if (error) throw error;
     return data;
   };
