@@ -41,6 +41,7 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(() => getCachedProfile());
 
   const isFetchingRef = useRef(false);
+  const fetchIdRef = useRef(0);
 
   const fetchProfile = useCallback(async (userId, userEmail) => {
     if (isFetchingRef.current) return;
