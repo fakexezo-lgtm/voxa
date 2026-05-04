@@ -40,12 +40,9 @@ export const AuthProvider = ({ children }) => {
   // Start with cached profile so UI is correct immediately on reload
   const [profile, setProfile] = useState(() => getCachedProfile());
 
-  const isFetchingRef = useRef(false);
   const fetchIdRef = useRef(0);
 
   const fetchProfile = useCallback(async (userId, userEmail) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
     const currentFetchId = ++fetchIdRef.current;
 
     try {
@@ -62,15 +59,12 @@ export const AuthProvider = ({ children }) => {
 
       let profileData;
       if (error || !data) {
-        if (error && error.code !== 'PGRST116') {
-          if (profile) return;
-        }
-        profileData = { role: 'free', daily_count: 0 };
+        // Default profile for new users or if query fails
+        profileData = { id: userId, role: 'free', daily_count: 0 };
       } else {
         profileData = { ...data };
         if (!profileData.role) profileData.role = 'free';
-        if (typeof profileData.daily_count !== 'number') profileData.daily_count = 0;
-
+        
         const now = new Date();
         const todayUTC = now.toISOString().split('T')[0];
         const thisMonth = now.toISOString().substring(0, 7);
@@ -92,11 +86,11 @@ export const AuthProvider = ({ children }) => {
       setCachedProfile(profileData);
     } catch (err) {
       console.error('[Penvox Auth] fetchProfile error:', err);
-      if (currentFetchId === fetchIdRef.current && !profile) {
-        setProfile({ role: 'free', daily_count: 0 });
+      if (currentFetchId === fetchIdRef.current) {
+        const fallback = { id: userId, role: 'free', daily_count: 0 };
+        setProfile(fallback);
+        setCachedProfile(fallback);
       }
-    } finally {
-      isFetchingRef.current = false;
     }
   }, [profile]);
 
