@@ -3,6 +3,7 @@ import { supabase } from '../utils/supabase';
 
 const AuthContext = createContext();
 const PROFILE_CACHE_KEY = 'penvox_profile_cache';
+const ADMIN_EMAIL = 'hamzabukhari07@gmail.com';
 
 export const useAuth = () => useContext(AuthContext);
 
@@ -33,6 +34,9 @@ const setCachedProfile = (profile) => {
   } catch (e) { /* ignore */ }
 };
 
+// Helper: check if email is admin
+const isAdminEmail = (email) => email === ADMIN_EMAIL;
+
 export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -60,11 +64,25 @@ export const AuthProvider = ({ children }) => {
       let profileData;
       if (error || !data) {
         // Default profile for new users or if query fails
-        profileData = { id: userId, role: 'free', daily_count: 0 };
+        const admin = isAdminEmail(userEmail);
+        profileData = {
+          id: userId,
+          email: userEmail,
+          role: admin ? 'admin' : 'free',
+          is_admin: admin,
+          daily_count: 0,
+          onboarding_completed: admin ? true : false,
+        };
       } else {
         profileData = { ...data };
         if (!profileData.role) profileData.role = 'free';
         
+        // Always enforce admin flag from email
+        if (isAdminEmail(userEmail)) {
+          profileData.is_admin = true;
+          profileData.role = 'admin';
+        }
+
         const now = new Date();
         const todayUTC = now.toISOString().split('T')[0];
         const thisMonth = now.toISOString().substring(0, 7);
@@ -87,7 +105,15 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.error('[Penvox Auth] fetchProfile error:', err);
       if (currentFetchId === fetchIdRef.current) {
-        const fallback = { id: userId, role: 'free', daily_count: 0 };
+        const admin = isAdminEmail(userEmail);
+        const fallback = {
+          id: userId,
+          email: userEmail,
+          role: admin ? 'admin' : 'free',
+          is_admin: admin,
+          daily_count: 0,
+          onboarding_completed: admin ? true : false,
+        };
         setProfile(fallback);
         setCachedProfile(fallback);
       }
@@ -107,35 +133,17 @@ export const AuthProvider = ({ children }) => {
         setIsAuthenticated(true);
         setUser(session.user);
         
-        // Handle session mismatch
+        // Handle session mismatch — clear profile only if user changed
         if (profile && profile.id !== session.user.id) {
           setProfile(null);
           setCachedProfile(null);
         }
-
-        // Fetch profile with timeout safety
-        const fetchTimeout = setTimeout(() => {
-          if (!profile) {
-            console.warn('[Penvox Auth] Profile fetch timed out, using fallback');
-            const fallback = {
-              id: session.user.id,
-              email: session.user.email,
-              role: 'free',
-              daily_count: 0,
-              is_admin: false,
-              _isFallback: true
-            };
-            setProfile(fallback);
-            setIsLoading(false);
-          }
-        }, 10000); // 10s safety timeout
 
         try {
           await fetchProfile(session.user.id, session.user.email);
         } catch (err) {
           console.error('[Penvox Auth] Profile fetch failed:', err);
         } finally {
-          clearTimeout(fetchTimeout);
           setIsLoading(false);
         }
       } else {

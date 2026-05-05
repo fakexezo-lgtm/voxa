@@ -88,19 +88,25 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
   // Dynamic token limit based on char limit (1 token ≈ 4 chars, give 2x buffer)
   const maxTokens = Math.max(150, Math.ceil((charLimit / 4) * 2));
 
-  // Generate all 3 platforms in parallel
+  // Generate all 3 platforms in parallel with per-call timeout
   const promises = platforms.map(async (platform) => {
     try {
-      const completion = await groq.chat.completions.create({
+      const completionPromise = groq.chat.completions.create({
         model: 'llama-3.1-8b-instant',
         messages: [
           { role: 'system', content: buildSystemPrompt(platform, tone, charLimit, useEmoji) },
           { role: 'user', content: `Write a ${platform} post about: ${content}` },
         ],
-        temperature: 0.7, // Lower temperature for better adherence
+        temperature: 0.7,
         max_tokens: maxTokens,
         top_p: 0.9,
       });
+
+      // 8-second timeout per platform so we don't hang
+      const completion = await Promise.race([
+        completionPromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Groq timeout')), 8000))
+      ]);
 
       const text = completion.choices?.[0]?.message?.content?.trim();
       if (!text || text.length < 20) {
@@ -110,7 +116,6 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
       // Final safety truncation if AI ignored instructions
       let finalContent = text;
       if (finalContent.length > charLimit + 50) {
-        // AI failed hard on length, let's try to find a sentence break near the limit
         const truncated = finalContent.substring(0, charLimit);
         const lastPeriod = truncated.lastIndexOf('.');
         finalContent = lastPeriod > charLimit * 0.7 ? truncated.substring(0, lastPeriod + 1) : truncated;

@@ -314,16 +314,27 @@ export default function AIPostGenerator() {
         setGenerationStep(activeTab === 'youtube' ? 'Analyzing YouTube video...' : 'Writing your post...');
         setGenerationProgress(5);
 
-        const callApiWithRetry = async (payload, token, maxRetries = 2) => {
+        // Create ONE abort controller for the entire generation attempt
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
+        // Hard 25-second timeout so it NEVER hangs forever
+        const timeoutId = setTimeout(() => {
+            if (!controller.signal.aborted) {
+                controller.abort();
+            }
+        }, 25000);
+
+        const callApi = async (payload, token) => {
             const functionUrl = `/api/generate`;
+            const maxRetries = 1;
             for (let i = 0; i <= maxRetries; i++) {
                 try {
-                    abortControllerRef.current = new AbortController();
                     const response = await fetch(functionUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                         body: JSON.stringify(payload),
-                        signal: abortControllerRef.current.signal
+                        signal: controller.signal
                     });
 
                     const resData = await response.json().catch(() => ({ error: 'Unknown server error' }));
@@ -331,16 +342,16 @@ export default function AIPostGenerator() {
                     if (!response.ok) {
                         if (response.status >= 500 && i < maxRetries) {
                             console.warn(`Server error (attempt ${i + 1}), retrying...`);
-                            await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+                            await new Promise(r => setTimeout(r, 1500));
                             continue;
                         }
                         throw new Error(resData.error || `Error ${response.status}`);
                     }
                     return resData;
                 } catch (err) {
-                    if (err.name === 'AbortError') throw new Error("Request timed out.");
+                    if (err.name === 'AbortError') throw new Error("Request cancelled or timed out. Please try again.");
                     if (i === maxRetries) throw err;
-                    await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+                    await new Promise(r => setTimeout(r, 1500));
                 }
             }
         };
@@ -348,22 +359,21 @@ export default function AIPostGenerator() {
         try {
             setLastRequestTime(Date.now());
             const { data: sessionData } = await supabase.auth.getSession();
-            // Task 8: Log session
-            console.log("[Penvox Debug] Token Check:", sessionData?.session ? "Ready" : "Missing");
+
+            if (!sessionData?.session?.access_token) {
+                throw new Error("Session expired. Please reload the page and try again.");
+            }
 
             const payload = {
                 tone, chars: charCount, emoji: emojiOn,
-                // Task 1: DO NOT send id inside url. Send raw inputText (URL).
                 ...(activeTab === 'youtube' ? { url: inputText } : { idea: inputText })
             };
 
-            const data = await callApiWithRetry(payload, sessionData?.session?.access_token);
+            const data = await callApi(payload, sessionData.session.access_token);
 
             if (data) {
-                // Task 4: Validate transcript
                 if (activeTab === 'youtube' && (!data.transcript || data.transcript.length < 50)) {
                     console.warn("[Penvox] Transcript unavailable, proceeding with basic generation.");
-                    // We don't throw anymore, the system will use the URL in the backend
                 }
 
                 setGenerationStep('Finalizing content...');
@@ -392,11 +402,10 @@ export default function AIPostGenerator() {
             }
             console.error("[Penvox Debug] Generation Error:", err);
         } finally {
-            setTimeout(() => {
-                setIsGenerating(false);
-                setGenerationStep('');
-                setGenerationProgress(0);
-            }, 800);
+            clearTimeout(timeoutId);
+            setIsGenerating(false);
+            setGenerationStep('');
+            setGenerationProgress(0);
         }
     };
 
