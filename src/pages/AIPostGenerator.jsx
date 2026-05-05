@@ -200,7 +200,6 @@ export default function AIPostGenerator() {
                         setSavedPosts([]);
                     } else {
                         console.error('[Penvox Debug] Fetch Error:', error);
-                        throw error;
                     }
                 } else if (data) {
                     console.log(`[Penvox Debug] Fetch Success: ${data?.length || 0} posts found`);
@@ -213,8 +212,10 @@ export default function AIPostGenerator() {
             }
         };
 
-        // Immediate fetch on mount/user change
-        fetchSavedPosts();
+        // Add a small delay on reload to ensure AuthContext has session
+        const fetchTimeout = setTimeout(() => {
+            if (user?.id) fetchSavedPosts();
+        }, 400);
 
         // Task 7: Realtime listener for cross-device/tab sync
         const channel = supabase
@@ -231,6 +232,7 @@ export default function AIPostGenerator() {
             .subscribe();
 
         return () => {
+            clearTimeout(fetchTimeout);
             supabase.removeChannel(channel);
         };
     }, [user?.id]);
