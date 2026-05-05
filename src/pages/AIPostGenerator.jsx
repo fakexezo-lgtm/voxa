@@ -336,12 +336,13 @@ export default function AIPostGenerator() {
         const controller = new AbortController();
         abortControllerRef.current = controller;
 
-        // Hard 25-second timeout so it NEVER hangs forever
+        // Hard 15-second timeout so it NEVER hangs forever in production
         const timeoutId = setTimeout(() => {
             if (!controller.signal.aborted) {
+                console.warn("[Penvox] Generation timed out, aborting...");
                 controller.abort();
             }
-        }, 25000);
+        }, 15000);
 
         const callApi = async (payload, token) => {
             const functionUrl = `/api/generate`;

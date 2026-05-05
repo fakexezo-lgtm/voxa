@@ -213,19 +213,22 @@ export default async function handler(req, res) {
       }
 
       try {
-        const result = await fetchTranscript(videoId);
+        // Hard 4-second timeout for transcript fetch in production
+        const result = await Promise.race([
+          fetchTranscript(videoId),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('TRANSCRIPT_TIMEOUT')), 4000))
+        ]).catch(err => ({ text: null, error: err.message }));
+
         if (result.text) {
           transcriptText = cleanTranscript(result.text);
           ideaContent = summarizeTranscript(transcriptText, 200);
         } else {
-          // No transcript available — use video URL as context
-          console.warn('[Penvox API] No transcript found, using URL as idea content');
-          ideaContent = `Create a social media post about this YouTube video: ${input.url}`;
+          console.warn('[Penvox API] Transcript timeout or unavailable, using URL metadata');
+          ideaContent = `Create a high-performing social media post about this YouTube video: ${input.url}`;
         }
       } catch (transcriptErr) {
         console.error('[Penvox API] Transcript fetch crashed:', transcriptErr.message);
-        // Fallback — use URL as context instead of failing
-        ideaContent = `Create a social media post about this YouTube video: ${input.url}`;
+        ideaContent = `Create a high-performing social media post about this YouTube video: ${input.url}`;
       }
     }
 
