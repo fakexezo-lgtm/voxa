@@ -246,14 +246,23 @@ export default function AIPostGenerator() {
                     .select('*')
                     .eq('user_id', user.id)
                     .order('created_at', { ascending: false })
-                    .limit(1)
-                    .single();
+                    .limit(1);
 
-                if (!error && data) {
-                    setLatestPayment(data);
+                if (error) {
+                    if (error.status === 406) {
+                        console.warn("[Penvox Debug] Payments fetch 406 - Check Supabase Schema Cache");
+                    } else {
+                        console.error('[Penvox Debug] Payment Status Error:', error);
+                    }
+                    return;
+                }
+                
+                if (data && data.length > 0) {
+                    const latest = data[0];
+                    setLatestPayment(latest);
                     // Only show alert for recent or pending/rejected status
-                    if (data.status === 'pending' || data.status === 'rejected' ||
-                        (data.status === 'approved' && new Date(data.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
+                    if (latest.status === 'pending' || latest.status === 'rejected' ||
+                        (latest.status === 'approved' && new Date(latest.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
                         setShowPaymentAlert(true);
                     }
                 }
