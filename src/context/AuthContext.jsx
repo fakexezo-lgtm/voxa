@@ -62,8 +62,13 @@ export const AuthProvider = ({ children }) => {
       }
 
       let profileData;
-      if (error || !data) {
-        // Default profile for new users or if query fails
+      if (error) {
+        if (error.code === 'PGRST116' || error.status === 406) {
+          console.warn("[Penvox Auth] Profile not found or schema mismatch (406), using fallback");
+        } else {
+          console.error('[Penvox Auth] Profile fetch error:', error);
+        }
+        
         const admin = isAdminEmail(userEmail);
         profileData = {
           id: userId,
@@ -73,7 +78,7 @@ export const AuthProvider = ({ children }) => {
           daily_count: 0,
           onboarding_completed: admin ? true : false,
         };
-      } else {
+      } else if (data) {
         profileData = { ...data };
         if (!profileData.role) profileData.role = 'free';
         
@@ -98,6 +103,17 @@ export const AuthProvider = ({ children }) => {
           profileData.monthly_count = 0;
           profileData.youtube_monthly_count = 0;
         }
+      } else {
+        // No data and no error - should not happen with single() but handled for safety
+        const admin = isAdminEmail(userEmail);
+        profileData = {
+          id: userId,
+          email: userEmail,
+          role: admin ? 'admin' : 'free',
+          is_admin: admin,
+          daily_count: 0,
+          onboarding_completed: admin ? true : false,
+        };
       }
 
       setProfile(profileData);

@@ -195,12 +195,17 @@ export default function AIPostGenerator() {
                     .order('created_at', { ascending: false });
 
                 if (error) {
-                    console.error('[Penvox Debug] Fetch Error:', error);
-                    throw error;
+                    if (error.status === 406 || error.code === 'PGRST116') {
+                        console.warn("[Penvox Debug] Posts fetch skipped or not found (406/404)");
+                        setSavedPosts([]);
+                    } else {
+                        console.error('[Penvox Debug] Fetch Error:', error);
+                        throw error;
+                    }
+                } else if (data) {
+                    console.log(`[Penvox Debug] Fetch Success: ${data?.length || 0} posts found`);
+                    setSavedPosts(() => data || []);
                 }
-
-                console.log(`[Penvox Debug] Fetch Success: ${data?.length || 0} posts found`);
-                setSavedPosts(() => data || []);
             } catch (error) {
                 console.error('[Penvox Debug] Library Fetch Error:', error);
             } finally {
@@ -373,7 +378,7 @@ export default function AIPostGenerator() {
                 ...(activeTab === 'youtube' ? { url: inputText } : { idea: inputText })
             };
 
-            console.log("[Penvox] Starting generation...", { mode, tone, chars: charCount });
+            console.log("[Penvox] Starting generation...", { mode: activeTab, tone, chars: charCount });
             const data = await callApi(payload, sessionData.session.access_token);
             console.log("[Penvox] API Response received:", data ? "Success" : "Empty");
 
