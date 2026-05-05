@@ -92,7 +92,7 @@ export const AuthProvider = ({ children }) => {
         setCachedProfile(fallback);
       }
     }
-  }, [profile]);
+  }, []);
 
   useEffect(() => {
     const safetyTimeout = setTimeout(() => {
@@ -107,16 +107,37 @@ export const AuthProvider = ({ children }) => {
         setIsAuthenticated(true);
         setUser(session.user);
         
+        // Handle session mismatch
         if (profile && profile.id !== session.user.id) {
           setProfile(null);
           setCachedProfile(null);
-          setIsLoading(true);
-        } else if (!profile) {
-          setIsLoading(true);
         }
 
-        await fetchProfile(session.user.id, session.user.email);
-        setIsLoading(false);
+        // Fetch profile with timeout safety
+        const fetchTimeout = setTimeout(() => {
+          if (!profile) {
+            console.warn('[Penvox Auth] Profile fetch timed out, using fallback');
+            const fallback = {
+              id: session.user.id,
+              email: session.user.email,
+              role: 'free',
+              daily_count: 0,
+              is_admin: false,
+              _isFallback: true
+            };
+            setProfile(fallback);
+            setIsLoading(false);
+          }
+        }, 10000); // 10s safety timeout
+
+        try {
+          await fetchProfile(session.user.id, session.user.email);
+        } catch (err) {
+          console.error('[Penvox Auth] Profile fetch failed:', err);
+        } finally {
+          clearTimeout(fetchTimeout);
+          setIsLoading(false);
+        }
       } else {
         setIsAuthenticated(false);
         setUser(null);

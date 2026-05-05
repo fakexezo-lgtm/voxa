@@ -16,13 +16,38 @@ import AdminDashboard from './pages/AdminDashboard';
 import VerificationSuccess from './pages/VerificationSuccess';
 
 const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
-  const { isAuthenticated, isLoading, profile } = useAuth();
+  const { isAuthenticated, isLoading, profile, logout } = useAuth();
   
-  if (isLoading) return <div className="min-h-screen bg-[#030303] text-white flex justify-center items-center">Loading...</div>;
+  if (isLoading) return (
+    <div className="min-h-screen bg-[#030303] text-white flex flex-col justify-center items-center gap-6">
+      <iconify-icon icon="solar:spinner-linear" width="32" className="animate-spin text-blue-500"></iconify-icon>
+      <p className="text-[10px] uppercase tracking-[0.2em] font-bold text-gray-500">Authenticating</p>
+    </div>
+  );
+
   if (!isAuthenticated) return <Navigate to="/" replace />;
   
-  // Wait for profile if it's missing but authenticated
-  if (!profile) return <div className="min-h-screen bg-[#030303] text-white flex justify-center items-center">Synchronizing...</div>;
+  if (!profile) return (
+    <div className="min-h-screen bg-[#030303] text-white flex flex-col justify-center items-center gap-8 px-6 text-center">
+      <div className="relative">
+        <div className="absolute inset-0 bg-blue-500/20 blur-[60px] rounded-full"></div>
+        <iconify-icon icon="solar:database-linear" width="48" className="relative text-blue-400"></iconify-icon>
+      </div>
+      <div className="flex flex-col gap-2 max-w-xs">
+        <h2 className="text-xl font-medium tracking-tight">Synchronizing Profile</h2>
+        <p className="text-sm text-gray-500">We're retrieving your account details from the cloud. This usually takes just a second.</p>
+      </div>
+      <div className="flex flex-col items-center gap-4">
+        <iconify-icon icon="solar:spinner-linear" width="24" className="animate-spin text-gray-600"></iconify-icon>
+        <button 
+          onClick={logout}
+          className="text-[10px] uppercase tracking-widest font-bold text-gray-600 hover:text-white transition-colors underline underline-offset-4"
+        >
+          Logout and try again
+        </button>
+      </div>
+    </div>
+  );
 
   // Enforce onboarding for regular users
   if (!skipOnboardingCheck && !profile.onboarding_completed && profile.role !== 'admin' && !profile.is_admin) {

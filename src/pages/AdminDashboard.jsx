@@ -78,6 +78,32 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (isAdmin) {
       fetchTabData();
+
+      // Realtime subscription for live updates
+      const profileChannel = supabase
+        .channel('admin-profile-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, () => {
+          console.log('[Admin] Profile change detected, refreshing...');
+          fetchTabData();
+        })
+        .subscribe();
+
+      const paymentChannel = supabase
+        .channel('admin-payment-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, () => {
+          console.log('[Admin] Payment change detected, refreshing...');
+          fetchTabData();
+        })
+        .subscribe();
+
+      // Backup polling (every 60s)
+      const interval = setInterval(fetchTabData, 60000);
+
+      return () => {
+        supabase.removeChannel(profileChannel);
+        supabase.removeChannel(paymentChannel);
+        clearInterval(interval);
+      };
     }
   }, [isAdmin, activeTab, userFilter, paymentFilter]);
 

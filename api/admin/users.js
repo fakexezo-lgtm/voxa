@@ -88,17 +88,12 @@ export default async function handler(req, res) {
           .range(from, to);
 
         if (error) throw error;
-
-        // Fetch auth users to get emails/names for users who haven't synced yet
-        const { data: { users: authUsers } } = await supabaseAdmin.auth.admin.listUsers();
         
         const now = new Date();
         const todayUTC = now.toISOString().split('T')[0];
         const thisMonth = now.toISOString().substring(0, 7);
 
         const mergedUsers = profiles.map(profile => {
-          const authUser = authUsers.find(u => u.id === profile.id);
-          
           const lastUTC = profile.last_request_time ? new Date(profile.last_request_time).toISOString().split('T')[0] : null;
           const lastMonth = profile.last_month || '';
 
@@ -122,8 +117,8 @@ export default async function handler(req, res) {
           return {
             ...profile,
             ...effectiveCounts,
-            email: profile.email || authUser?.email || null,
-            full_name: profile.full_name || authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || null
+            email: profile.email || 'N/A',
+            full_name: profile.full_name || 'Anonymous'
           };
         });
 
