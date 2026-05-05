@@ -63,8 +63,9 @@ export const AuthProvider = ({ children }) => {
 
       let profileData;
       if (error) {
-        if (error.code === 'PGRST116' || error.status === 406) {
-          console.warn("[Penvox Auth] Profile not found or schema mismatch (406), using fallback");
+        // Handle 406 (Not Acceptable) - often schema cache or missing column
+        if (error.status === 406 || error.code === 'PGRST116') {
+          console.warn("[Penvox Auth] Profile fetch fallback triggered (Status 406/404)");
         } else {
           console.error('[Penvox Auth] Profile fetch error:', error);
         }
@@ -80,6 +81,26 @@ export const AuthProvider = ({ children }) => {
         };
       } else if (data) {
         profileData = { ...data };
+        
+        // SYNC MISSING DATA: Ensure email and name are present
+        if (!profileData.email || profileData.full_name === 'Anonymous' || !profileData.full_name) {
+          const { data: authUser } = await supabase.auth.getUser();
+          const meta = authUser?.user?.user_metadata;
+          const updates = {};
+          
+          if (!profileData.email) updates.email = userEmail;
+          if (!profileData.full_name || profileData.full_name === 'Anonymous') {
+            updates.full_name = meta?.full_name || meta?.name || userEmail.split('@')[0];
+          }
+
+          if (Object.keys(updates).length > 0) {
+            console.log("[Penvox Auth] Syncing missing profile data...", updates);
+            supabase.from('user_profiles').update(updates).eq('id', userId).then(() => {
+                setProfile(prev => ({ ...prev, ...updates }));
+            }).catch(e => console.warn("Sync failed:", e));
+          }
+        }
+
         if (!profileData.role) profileData.role = 'free';
         
         // Always enforce admin flag from email
@@ -88,88 +109,63 @@ export const AuthProvider = ({ children }) => {
           profileData.role = 'admin';
         }
 
+        // Date reset logic...
         const now = new Date();
         const todayUTC = now.toISOString().split('T')[0];
-        const thisMonth = now.toISOString().substring(0, 7);
         const lastUTC = profileData.last_request_time ? new Date(profileData.last_request_time).toISOString().split('T')[0] : null;
-        const lastMonth = profileData.last_month || '';
         
         if (lastUTC && lastUTC !== todayUTC) {
           profileData.daily_count = 0;
           profileData.youtube_daily_count = 0;
         }
-        
-        if (lastMonth && lastMonth !== thisMonth) {
-          profileData.monthly_count = 0;
-          profileData.youtube_monthly_count = 0;
-        }
       } else {
-        // No data and no error - should not happen with single() but handled for safety
         const admin = isAdminEmail(userEmail);
-        profileData = {
-          id: userId,
-          email: userEmail,
-          role: admin ? 'admin' : 'free',
-          is_admin: admin,
-          daily_count: 0,
-          onboarding_completed: admin ? true : false,
-        };
+        profileData = { id: userId, email: userEmail, role: admin ? 'admin' : 'free', is_admin: admin, daily_count: 0 };
       }
 
       setProfile(profileData);
       setCachedProfile(profileData);
     } catch (err) {
-      console.error('[Penvox Auth] fetchProfile error:', err);
+      console.error('[Penvox Auth] Critical fetch error:', err);
+    } finally {
       if (currentFetchId === fetchIdRef.current) {
-        const admin = isAdminEmail(userEmail);
-        const fallback = {
-          id: userId,
-          email: userEmail,
-          role: admin ? 'admin' : 'free',
-          is_admin: admin,
-          daily_count: 0,
-          onboarding_completed: admin ? true : false,
-        };
-        setProfile(fallback);
-        setCachedProfile(fallback);
+        setIsLoading(false);
       }
     }
   }, []);
 
   useEffect(() => {
+    // HARD FAILSAFE: Never let the app stay loading more than 4 seconds
     const safetyTimeout = setTimeout(() => {
       setIsLoading(false);
-    }, 5000);
+    }, 4000);
 
-    // Single source of truth for auth state
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log('[Penvox Auth] Event:', event);
+      console.log('[Penvox Auth] Auth Event:', event);
 
       if (session?.user) {
         setIsAuthenticated(true);
         setUser(session.user);
         
-        // Handle session mismatch — clear profile only if user changed
         if (profile && profile.id !== session.user.id) {
           setProfile(null);
-          setCachedProfile(null);
         }
 
-        try {
-          await fetchProfile(session.user.id, session.user.email);
-        } catch (err) {
-          console.error('[Penvox Auth] Profile fetch failed:', err);
-        } finally {
-          setIsLoading(false);
-        }
+        await fetchProfile(session.user.id, session.user.email);
+        setIsLoading(false);
       } else {
         setIsAuthenticated(false);
         setUser(null);
         setProfile(null);
-        setCachedProfile(null);
         setIsLoading(false);
       }
     });
+
+    return () => {
+      subscription?.unsubscribe();
+      clearTimeout(safetyTimeout);
+    };
+  }, [fetchProfile]);
 
     return () => {
       subscription?.unsubscribe();
