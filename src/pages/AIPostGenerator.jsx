@@ -262,10 +262,15 @@ export default function AIPostGenerator() {
                 if (data && data.length > 0) {
                     const latest = data[0];
                     setLatestPayment(latest);
-                    // Only show alert for recent or pending/rejected status
-                    if (latest.status === 'pending' || latest.status === 'rejected' ||
-                        (latest.status === 'approved' && new Date(latest.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
-                        setShowPaymentAlert(true);
+                    
+                    // Check if we've already shown/dismissed this specific payment alert
+                    const dismissedAlertId = localStorage.getItem('penvox_dismissed_payment');
+                    
+                    if (latest.id !== dismissedAlertId) {
+                        if (latest.status === 'pending' || latest.status === 'rejected' ||
+                            (latest.status === 'approved' && new Date(latest.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
+                            setShowPaymentAlert(true);
+                        }
                     }
                 }
             } catch (err) {
@@ -744,7 +749,15 @@ export default function AIPostGenerator() {
                                         </p>
                                     </div>
                                 </div>
-                                <button onClick={() => setShowPaymentAlert(false)} className="text-current opacity-50 hover:opacity-100 transition-opacity">
+                                <button 
+                                    onClick={() => {
+                                        setShowPaymentAlert(false);
+                                        if (latestPayment?.id) {
+                                            localStorage.setItem('penvox_dismissed_payment', latestPayment.id);
+                                        }
+                                    }} 
+                                    className="text-current opacity-50 hover:opacity-100 transition-opacity"
+                                >
                                     <iconify-icon icon="solar:close-circle-linear" width="18"></iconify-icon>
                                 </button>
                             </div>
