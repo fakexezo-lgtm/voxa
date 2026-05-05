@@ -156,58 +156,77 @@ async function generateWithGroq(content, tone, charLimit, useEmoji) {
 // ─────────────────────────────────────────────
 
 export default async function handler(req, res) {
-  if (applyCors(req, res)) return;
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-
-  // 1. Verify JWT
-  const auth = await verifyAuth(req);
-  if (!auth.success) {
-    return res.status(auth.statusCode).json({ error: auth.error });
-  }
-
-  // 2. Validate input
-  let input;
   try {
-    input = GenerateSchema.parse(req.body);
-  } catch (err) {
-    const messages = err.errors?.map(e => e.message).join(', ') || 'Invalid input';
-    return res.status(422).json({ error: messages });
-  }
+    if (applyCors(req, res)) return;
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  // 3. Check rate limit
-  const mode = input.url ? 'youtube' : 'idea';
-  const rateCheck = await checkRateLimit(auth.userId, auth.email, mode, auth.fullName);
-  
-  if (!rateCheck.allowed) {
-    return res.status(403).json({
-      error: rateCheck.error || 'LIMIT_REACHED',
-      message: rateCheck.message,
-      upgrade_required: rateCheck.error === 'PRO_FEATURE' || rateCheck.error === 'DAILY_POST_LIMIT',
-      usage: rateCheck.usage
-    });
-  }
+    // 1. Verify JWT
+    let auth;
+    try {
+      auth = await verifyAuth(req);
+    } catch (authErr) {
+      console.error('[Penvox API] Auth verification crashed:', authErr.message);
+      return res.status(401).json({ error: 'Authentication failed. Please reload and try again.' });
+    }
 
-  try {
+    if (!auth.success) {
+      return res.status(auth.statusCode).json({ error: auth.error });
+    }
+
+    // 2. Validate input
+    let input;
+    try {
+      input = GenerateSchema.parse(req.body);
+    } catch (err) {
+      const messages = err.errors?.map(e => e.message).join(', ') || 'Invalid input';
+      return res.status(422).json({ error: messages });
+    }
+
+    // 3. Check rate limit
+    const mode = input.url ? 'youtube' : 'idea';
+    let rateCheck;
+    try {
+      rateCheck = await checkRateLimit(auth.userId, auth.email, mode, auth.fullName);
+    } catch (rateErr) {
+      console.error('[Penvox API] Rate limit check crashed:', rateErr.message);
+      // Fail open — allow the request
+      rateCheck = { allowed: true, role: 'free', usage: {} };
+    }
+    
+    if (!rateCheck.allowed) {
+      return res.status(403).json({
+        error: rateCheck.error || 'LIMIT_REACHED',
+        message: rateCheck.message,
+        upgrade_required: rateCheck.error === 'PRO_FEATURE' || rateCheck.error === 'DAILY_POST_LIMIT',
+        usage: rateCheck.usage
+      });
+    }
+
     let ideaContent = input.transcript || input.idea || '';
     let transcriptText = null;
 
-    // 4. YouTube transcript extraction
+    // 4. YouTube transcript extraction (wrapped in try/catch — falls back to URL-based generation)
     if (!ideaContent && input.url) {
       const videoId = extractVideoId(input.url);
       if (!videoId) {
         return res.status(422).json({ error: 'Invalid YouTube URL. Please paste a valid YouTube link.' });
       }
 
-      const result = await fetchTranscript(videoId);
-      if (result.error || !result.text) {
-        return res.status(422).json({
-          error: 'CAPTIONS_UNAVAILABLE',
-          message: 'Captions are unavailable for this video. Try pasting the transcript manually or describe the video content.',
-        });
+      try {
+        const result = await fetchTranscript(videoId);
+        if (result.text) {
+          transcriptText = cleanTranscript(result.text);
+          ideaContent = summarizeTranscript(transcriptText, 200);
+        } else {
+          // No transcript available — use video URL as context
+          console.warn('[Penvox API] No transcript found, using URL as idea content');
+          ideaContent = `Create a social media post about this YouTube video: ${input.url}`;
+        }
+      } catch (transcriptErr) {
+        console.error('[Penvox API] Transcript fetch crashed:', transcriptErr.message);
+        // Fallback — use URL as context instead of failing
+        ideaContent = `Create a social media post about this YouTube video: ${input.url}`;
       }
-
-      transcriptText = cleanTranscript(result.text);
-      ideaContent = summarizeTranscript(transcriptText, 200);
     }
 
     if (!ideaContent || ideaContent.trim().length < 3) {
@@ -221,19 +240,26 @@ export default async function handler(req, res) {
     try {
       post = await generateWithGroq(ideaContent, input.tone, input.chars, input.emoji);
     } catch (groqError) {
-      console.error('[Penvox] Groq generation failed entirely:', groqError.message);
+      console.error('[Penvox API] Groq generation failed:', groqError.message);
       post = null;
     }
 
     // 6. Template fallback if Groq failed
     if (!post) {
-      console.log('[Penvox] Falling back to template engine');
-      post = generateTemplatePost(ideaContent, input.tone, input.emoji);
-      source = 'template';
+      console.log('[Penvox API] Falling back to template engine');
+      try {
+        post = generateTemplatePost(ideaContent, input.tone, input.emoji);
+        source = 'template';
+      } catch (templateErr) {
+        console.error('[Penvox API] Template engine also failed:', templateErr.message);
+        return res.status(500).json({ error: 'Generation failed. Please try again in a moment.' });
+      }
     }
 
-    // 7. Increment usage
-    await incrementUsage(auth.userId, mode);
+    // 7. Increment usage (non-blocking, errors swallowed)
+    incrementUsage(auth.userId, mode).catch(err => {
+      console.error('[Penvox API] Usage increment failed:', err.message);
+    });
 
     // 8. Return response
     return res.status(200).json({
@@ -250,7 +276,7 @@ export default async function handler(req, res) {
     });
 
   } catch (err) {
-    console.error('[Penvox API] Unexpected error:', err);
+    console.error('[Penvox API] CRITICAL unhandled error:', err);
     return res.status(500).json({ error: 'Internal server error. Please try again.' });
   }
 }

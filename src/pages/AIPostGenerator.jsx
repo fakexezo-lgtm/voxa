@@ -379,7 +379,14 @@ export default function AIPostGenerator() {
                 setGenerationStep('Finalizing content...');
                 setGenerationProgress(100);
                 refetchProfile().catch(() => { });
-                setTimeout(() => processResponse(data), 400);
+                
+                // Process response directly — do NOT use setTimeout (it escapes the try/catch)
+                try {
+                    processResponse(data);
+                } catch (processErr) {
+                    console.error("[Penvox] processResponse crashed:", processErr);
+                    setErrorMsg("Post was generated but failed to display. Please try again.");
+                }
             }
         } catch (err) {
             if (err.message === "CAPTIONS_UNAVAILABLE" || err.message.toLowerCase().includes("transcript") || err.message.toLowerCase().includes("captions")) {
