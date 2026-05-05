@@ -140,6 +140,22 @@ export const AuthProvider = ({ children }) => {
       setIsLoading(false);
     }, 4000);
 
+    const recoverSession = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          console.log("[Penvox Auth] Recovering session on reload...");
+          setIsAuthenticated(true);
+          setUser(session.user);
+          await fetchProfile(session.user.id, session.user.email);
+        }
+      } catch (err) {
+        console.warn("[Penvox Auth] Session recovery failed:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log('[Penvox Auth] Auth Event:', event);
 
@@ -147,11 +163,9 @@ export const AuthProvider = ({ children }) => {
         setIsAuthenticated(true);
         setUser(session.user);
         
-        if (profile && profile.id !== session.user.id) {
-          setProfile(null);
+        if (!profile || profile.id !== session.user.id) {
+          await fetchProfile(session.user.id, session.user.email);
         }
-
-        await fetchProfile(session.user.id, session.user.email);
         setIsLoading(false);
       } else {
         setIsAuthenticated(false);
@@ -161,11 +175,13 @@ export const AuthProvider = ({ children }) => {
       }
     });
 
+    recoverSession();
+
     return () => {
       subscription?.unsubscribe();
       clearTimeout(safetyTimeout);
     };
-  }, [fetchProfile]);
+  }, [fetchProfile, profile]);
 
   const refetchProfile = useCallback(async () => {
     if (user) {
