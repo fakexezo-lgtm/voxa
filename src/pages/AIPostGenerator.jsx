@@ -235,21 +235,25 @@ export default function AIPostGenerator() {
         if (!user?.id) return;
 
         const fetchPaymentStatus = async () => {
-            const { data, error } = await supabase
-                .from('payments')
-                .select('*')
-                .eq('user_id', user.id)
-                .order('created_at', { ascending: false })
-                .limit(1)
-                .single();
+            try {
+                const { data, error } = await supabase
+                    .from('payments')
+                    .select('*')
+                    .eq('user_id', user.id)
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .single();
 
-            if (!error && data) {
-                setLatestPayment(data);
-                // Only show alert for recent or pending/rejected status
-                if (data.status === 'pending' || data.status === 'rejected' ||
-                    (data.status === 'approved' && new Date(data.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
-                    setShowPaymentAlert(true);
+                if (!error && data) {
+                    setLatestPayment(data);
+                    // Only show alert for recent or pending/rejected status
+                    if (data.status === 'pending' || data.status === 'rejected' ||
+                        (data.status === 'approved' && new Date(data.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000))) {
+                        setShowPaymentAlert(true);
+                    }
                 }
+            } catch (err) {
+                console.warn("[Penvox] Could not fetch payment status (likely RLS):", err.message);
             }
         };
 
@@ -369,7 +373,9 @@ export default function AIPostGenerator() {
                 ...(activeTab === 'youtube' ? { url: inputText } : { idea: inputText })
             };
 
+            console.log("[Penvox] Starting generation...", { mode, tone, chars: charCount });
             const data = await callApi(payload, sessionData.session.access_token);
+            console.log("[Penvox] API Response received:", data ? "Success" : "Empty");
 
             if (data) {
                 if (activeTab === 'youtube' && (!data.transcript || data.transcript.length < 50)) {
