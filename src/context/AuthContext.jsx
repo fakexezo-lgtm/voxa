@@ -167,12 +167,6 @@ export const AuthProvider = ({ children }) => {
     };
   }, [fetchProfile]);
 
-    return () => {
-      subscription?.unsubscribe();
-      clearTimeout(safetyTimeout);
-    };
-  }, [fetchProfile]);
-
   const refetchProfile = useCallback(async () => {
     if (user) {
       await fetchProfile(user.id, user.email);
